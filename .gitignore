@@ -37,6 +37,7 @@ playwright-report/
 test-results/
 artifacts/
 scan_artifacts/
+scratch/
 *.har
 
 # Local data
