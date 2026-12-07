@@ -46,6 +46,7 @@ class UserResponse(BaseModel):
     email: str
     display_name: str | None = None
     is_active: bool
+    role: str = "user"
     created_at: datetime
 
 

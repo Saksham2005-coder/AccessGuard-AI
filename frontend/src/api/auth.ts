@@ -1,13 +1,19 @@
-import { apiClient, setAccessToken } from "./client";
+import {
+  apiClient,
+  refreshSessionCookie,
+  setAccessToken,
+  setSessionHint,
+} from "./client";
 
 export interface User {
   id: string;
   email: string;
   display_name: string;
   is_active: boolean;
-  is_superuser: boolean;
+  role?: "user" | "admin" | string;
+  is_superuser?: boolean;
   created_at: string;
-  updated_at: string;
+  updated_at?: string;
 }
 
 export interface TokenResponse {
@@ -35,6 +41,7 @@ export interface MessageResponse {
 export async function loginApi(credentials: LoginCredentials): Promise<TokenResponse> {
   const response = await apiClient.post<TokenResponse>("/auth/login", credentials);
   setAccessToken(response.data.access_token);
+  setSessionHint(true);
   return response.data;
 }
 
@@ -44,9 +51,8 @@ export async function registerApi(credentials: RegisterCredentials): Promise<Use
 }
 
 export async function refreshApi(): Promise<TokenResponse> {
-  const response = await apiClient.post<TokenResponse>("/auth/refresh");
-  setAccessToken(response.data.access_token);
-  return response.data;
+  const data = await refreshSessionCookie();
+  return data as TokenResponse;
 }
 
 export async function logoutApi(): Promise<MessageResponse> {
@@ -55,6 +61,7 @@ export async function logoutApi(): Promise<MessageResponse> {
     return response.data;
   } finally {
     setAccessToken(null);
+    setSessionHint(false);
   }
 }
 

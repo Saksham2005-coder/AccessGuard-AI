@@ -1,11 +1,37 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 
+const SESSION_HINT_KEY = "ag_session_hint";
+
 let inMemoryToken: string | null = null;
-let isRefreshing = false;
-let failedQueue: Array<{
-  resolve: (token: string) => void;
-  reject: (error: unknown) => void;
-}> = [];
+let inFlightRefreshPromise: Promise<RefreshSessionPayload> | null = null;
+
+export interface RefreshSessionPayload {
+  access_token: string;
+  token_type?: string;
+  expires_in?: number;
+  user?: unknown;
+}
+
+export function hasSessionHint(): boolean {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSessionHint(active: boolean): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (active) {
+      window.localStorage.setItem(SESSION_HINT_KEY, "1");
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // Ignore storage restriction errors in sandboxed frames/tests
+  }
+}
 
 export function getAccessToken(): string | null {
   return inMemoryToken;
@@ -15,19 +41,39 @@ export function setAccessToken(token: string | null): void {
   inMemoryToken = token;
 }
 
-const processQueue = (error: unknown, token: string | null = null) => {
-  failedQueue.forEach((promise) => {
-    if (error) {
-      promise.reject(error);
-    } else if (token) {
-      promise.resolve(token);
+export function extractApiErrorMessage(err: unknown, fallback: string): string {
+  if (err && typeof err === "object" && "response" in err) {
+    const resp = (err as { response?: { data?: unknown } }).response;
+    const data = resp?.data;
+    if (data && typeof data === "object") {
+      const obj = data as {
+        error?: { message?: unknown };
+        detail?: unknown;
+        message?: unknown;
+      };
+      if (obj.error && typeof obj.error.message === "string" && obj.error.message.trim()) {
+        return obj.error.message;
+      }
+      if (typeof obj.detail === "string" && obj.detail.trim()) {
+        return obj.detail;
+      }
+      if (typeof obj.message === "string" && obj.message.trim()) {
+        return obj.message;
+      }
     }
-  });
-  failedQueue = [];
-};
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  return fallback;
+}
+
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || "/api/v1"
+).replace(/\/+$/, "");
 
 export const apiClient = axios.create({
-  baseURL: "/api/v1",
+  baseURL: API_BASE_URL,
   withCredentials: true,
   headers: {
     "Content-Type": "application/json",
@@ -84,46 +130,49 @@ apiClient.interceptors.response.use(
       originalRequest.url?.includes("/auth/refresh");
 
     if (error.response?.status === 401 && !originalRequest._retry && !isAuthRoute) {
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            return apiClient(originalRequest);
-          })
-          .catch((err) => Promise.reject(err));
-      }
-
       originalRequest._retry = true;
-      isRefreshing = true;
-
       try {
-        const response = await axios.post(
-          "/api/v1/auth/refresh",
-          {},
-          { withCredentials: true }
-        );
-        const newToken = response.data?.access_token;
-        if (newToken) {
-          setAccessToken(newToken);
-          processQueue(null, newToken);
-          originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        const data = await refreshSessionCookie();
+        if (data?.access_token) {
+          originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
           return apiClient(originalRequest);
-        } else {
-          processQueue(new Error("Refresh returned no token"), null);
-          setAccessToken(null);
-          return Promise.reject(error);
         }
-      } catch (refreshErr) {
-        processQueue(refreshErr, null);
         setAccessToken(null);
+        setSessionHint(false);
+        return Promise.reject(error);
+      } catch (refreshErr) {
+        setAccessToken(null);
+        setSessionHint(false);
         return Promise.reject(refreshErr);
-      } finally {
-        isRefreshing = false;
       }
     }
 
     return Promise.reject(error);
   }
 );
+
+export async function refreshSessionCookie(): Promise<RefreshSessionPayload> {
+  if (inFlightRefreshPromise) {
+    return inFlightRefreshPromise;
+  }
+  inFlightRefreshPromise = apiClient
+    .post<RefreshSessionPayload>("/auth/refresh", {}, { withCredentials: true })
+    .then((response) => {
+      const token = response.data?.access_token;
+      if (!token) {
+        throw new Error("Refresh returned no token");
+      }
+      setAccessToken(token);
+      setSessionHint(true);
+      return response.data;
+    })
+    .catch((err) => {
+      setAccessToken(null);
+      setSessionHint(false);
+      throw err;
+    })
+    .finally(() => {
+      inFlightRefreshPromise = null;
+    });
+  return inFlightRefreshPromise;
+}

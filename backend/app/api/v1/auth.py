@@ -18,6 +18,7 @@ from app.schemas.auth import (
     UserUpdateRequest,
 )
 from app.services import auth_service
+from app.services.activity_service import record_activity
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -30,18 +31,21 @@ def set_refresh_cookie(response: Response, refresh_token: str, settings: Setting
         value=refresh_token,
         httponly=True,
         secure=settings.COOKIE_SECURE,
-        samesite="lax",
+        samesite=settings.COOKIE_SAMESITE,
+        domain=settings.COOKIE_DOMAIN,
         max_age=max_age_seconds,
         path="/api/v1/auth",
     )
 
 
-def clear_refresh_cookie(response: Response) -> None:
+def clear_refresh_cookie(response: Response, settings: SettingsDep) -> None:
     """Clear refresh token cookie."""
     response.delete_cookie(
         key="accessguard_refresh_token",
         httponly=True,
-        samesite="lax",
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
+        domain=settings.COOKIE_DOMAIN,
         path="/api/v1/auth",
     )
 
@@ -57,7 +61,16 @@ async def register(
     db: DbDep,
 ) -> User:
     """Register a new user account with unique email address."""
-    return await auth_service.register_user(db, req)
+    user = await auth_service.register_user(db, req)
+    await record_activity(
+        db,
+        user=user,
+        action_type="register",
+        resource_type="user",
+        resource_id=str(user.id),
+        summary=f"Registered new user account ({user.email})",
+    )
+    return user
 
 
 @router.post(
@@ -74,6 +87,13 @@ async def login(
     """Authenticate credentials, establish session, and return JWT access token."""
     user = await auth_service.authenticate_user(db, req.email, req.password)
     access_token, raw_refresh_token = await auth_service.create_user_session(db, user)
+    await record_activity(
+        db,
+        user=user,
+        action_type="login",
+        resource_type="session",
+        summary=f"Signed in ({getattr(user, 'role', 'user')})",
+    )
 
     # Attach secure cookie
     set_refresh_cookie(response, raw_refresh_token, settings)
@@ -124,6 +144,7 @@ async def refresh(
 )
 async def logout(
     db: DbDep,
+    settings: SettingsDep,
     response: Response,
     body: RefreshTokenRequest | None = None,
     cookie_token: Annotated[str | None, Cookie(alias="accessguard_refresh_token")] = None,
@@ -133,7 +154,7 @@ async def logout(
     if token_to_revoke:
         await auth_service.revoke_user_session(db, token_to_revoke)
 
-    clear_refresh_cookie(response)
+    clear_refresh_cookie(response, settings)
     return MessageResponse(message="Successfully logged out.")
 
 

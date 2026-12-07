@@ -35,6 +35,13 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         default=True,
         nullable=False,
     )
+    role: Mapped[str] = mapped_column(
+        String(32),
+        default="user",
+        server_default="user",
+        index=True,
+        nullable=False,
+    )
 
     # Relationships
     refresh_sessions: Mapped[list["RefreshSession"]] = relationship(

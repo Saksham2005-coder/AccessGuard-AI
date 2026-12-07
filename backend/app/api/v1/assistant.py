@@ -8,13 +8,14 @@ import uuid
 
 from fastapi import APIRouter, status
 
-from app.api.deps import CurrentUserDep, DbDep
+from app.api.deps import CurrentUserDep, DbDep, SettingsDep
 from app.schemas.assistant import (
     AssistantChatRequest,
     AssistantConversationResponse,
     AssistantMessageResponse,
 )
 from app.services import assistant_service
+from app.services.activity_service import record_activity
 
 router = APIRouter(tags=["assistant"])
 
@@ -28,12 +29,23 @@ async def chat_with_assistant(
     data: AssistantChatRequest,
     current_user: CurrentUserDep,
     db: DbDep,
+    settings: SettingsDep,
 ) -> AssistantMessageResponse:
     """Send a query to the accessibility assistant within an authorized project/scan context."""
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="assistant_query",
+        resource_type="project",
+        resource_id=str(data.project_id),
+        search_query=data.message,
+        summary=f"Asked Accessibility Assistant: \"{data.message[:140]}\"",
+    )
     return await assistant_service.process_assistant_chat(
         db=db,
         user_id=current_user.id,
         req=data,
+        settings=settings,
     )
 
 

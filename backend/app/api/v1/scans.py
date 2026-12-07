@@ -15,6 +15,7 @@ from app.db.models.scan import Scan
 from app.db.models.scan_page import ScanPage
 from app.schemas.auth import MessageResponse
 from app.schemas.scan import ScanCreateRequest, ScanListResponse, ScanResponse
+from app.services.activity_service import record_activity
 from app.services.heatmap_service import (
     HeatmapResponse,
     ScanPageSummary,
@@ -71,6 +72,16 @@ async def create_scan(
         user=current_user,
         target_url=request.target_url,
         scan_config=scan_config,
+    )
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="scan_started",
+        resource_type="scan",
+        resource_id=str(scan.id),
+        search_query=request.target_url,
+        summary=f"Started accessibility scan on {request.target_url}",
+        metadata={"project_id": str(project.id), "max_pages": request.max_pages},
     )
     await db.commit()
 

@@ -34,6 +34,9 @@ const KnowledgePage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
 );
+const AdminPage = lazy(() =>
+  import("./pages/AdminPage").then((m) => ({ default: m.AdminPage }))
+);
 
 export function RouteLoadingFallback() {
   return (
@@ -88,6 +91,7 @@ export default function App() {
                 <Route path="reports" element={<ReportsPage />} />
                 <Route path="knowledge" element={<KnowledgePage />} />
                 <Route path="settings" element={<SettingsPage />} />
+                <Route path="admin" element={<AdminPage />} />
               </Route>
               <Route path="*" element={<NotFoundPage />} />
             </Routes>

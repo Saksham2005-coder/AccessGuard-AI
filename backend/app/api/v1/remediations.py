@@ -19,6 +19,7 @@ from app.schemas.remediation import (
     RemediationResponse,
     ValidationResultResponse,
 )
+from app.services.activity_service import record_activity
 from app.services.comparison_service import (
     generate_remediation_comparison,
     get_remediation_comparison,
@@ -85,6 +86,14 @@ async def generate_remediation_proposal(
         finding_id=finding_id,
         user_id=current_user.id,
     )
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="remediation_proposed",
+        resource_type="remediation",
+        resource_id=str(remediation.id),
+        summary=f"Generated AI remediation proposal for finding {finding_id}",
+    )
     return RemediationResponse.model_validate(remediation)
 
 
@@ -126,6 +135,14 @@ async def approve_remediation_proposal(
         decision="approved",
         comments=decision_payload.comments,
     )
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="remediation_approved",
+        resource_type="remediation",
+        resource_id=str(remediation.id),
+        summary=f"Approved remediation {remediation.id}",
+    )
     return RemediationResponse.model_validate(remediation)
 
 
@@ -147,6 +164,14 @@ async def reject_remediation_proposal(
         user_id=current_user.id,
         decision="rejected",
         comments=decision_payload.comments,
+    )
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="remediation_rejected",
+        resource_type="remediation",
+        resource_id=str(remediation.id),
+        summary=f"Rejected remediation {remediation.id}",
     )
     return RemediationResponse.model_validate(remediation)
 

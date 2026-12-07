@@ -13,6 +13,7 @@ from app.schemas.project import (
     ProjectUpdateRequest,
     VerificationCheckResponse,
 )
+from app.services.activity_service import record_activity
 from app.services.project_service import (
     archive_project,
     create_project,
@@ -33,7 +34,17 @@ async def create_new_project(
     db: DbDep,
 ) -> ProjectResponse:
     """Create a new project and initialize domain verification challenge."""
-    return await create_project(db, current_user.id, request)
+    project = await create_project(db, current_user.id, request)
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="project_created",
+        resource_type="project",
+        resource_id=str(project.id),
+        summary=f"Created project '{project.name}' ({project.base_domain})",
+        metadata={"base_domain": project.base_domain},
+    )
+    return project
 
 
 @router.get("", response_model=ProjectListResponse)
@@ -105,6 +116,15 @@ async def check_project_domain_verification(
     """Perform on-demand DNS TXT lookup to verify domain ownership."""
     is_verified, message, verification = await perform_verification_check(
         db, project_id, current_user.id
+    )
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="domain_verification_checked",
+        resource_type="project",
+        resource_id=str(project_id),
+        summary=f"Checked domain verification ({verification.status})",
+        metadata={"verified": is_verified, "status": verification.status},
     )
     return VerificationCheckResponse(
         verified=is_verified,

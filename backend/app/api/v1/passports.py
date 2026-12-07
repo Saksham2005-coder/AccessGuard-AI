@@ -17,6 +17,7 @@ from app.schemas.passport import (
     GeneratePassportRequest,
     PassportExportDocument,
 )
+from app.services.activity_service import record_activity
 from app.services.passport_service import (
     export_compliance_passport_markdown,
     generate_compliance_passport,
@@ -45,6 +46,14 @@ async def generate_passport_endpoint(
         project_id=project_id,
         user_id=current_user.id,
         notes=notes,
+    )
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="passport_generated",
+        resource_type="passport",
+        resource_id=str(passport.id),
+        summary=f"Generated Compliance Passport {passport.version} for project {project_id}",
     )
     return CompliancePassportDetail.model_validate(passport)
 

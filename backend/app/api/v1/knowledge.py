@@ -18,6 +18,7 @@ from app.schemas.rag import (
     KnowledgeSearchResponse,
     KnowledgeSourceResponse,
 )
+from app.services.activity_service import record_activity
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 logger = get_logger("knowledge_api")
@@ -55,6 +56,21 @@ async def search_knowledge(
 
     abstain_by_threshold = CitationValidator.check_abstention_threshold(evidence)
     final_abstain = should_abstain or abstain_by_threshold
+
+    await record_activity(
+        db,
+        user=current_user,
+        action_type="knowledge_search",
+        resource_type="knowledge",
+        search_query=request.query,
+        summary=f"Searched WCAG knowledge ({request.retrieval_mode}): \"{request.query}\"",
+        metadata={
+            "retrieval_mode": request.retrieval_mode,
+            "criterion_id": request.criterion_id,
+            "results_count": 0 if final_abstain else len(evidence),
+            "abstained": final_abstain,
+        },
+    )
 
     return KnowledgeSearchResponse(
         query=request.query,

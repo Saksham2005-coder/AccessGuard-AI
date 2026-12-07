@@ -9,7 +9,13 @@ import {
   registerApi,
   User,
 } from "../api/auth";
-import { setAccessToken } from "../api/client";
+import {
+  extractApiErrorMessage,
+  getAccessToken,
+  hasSessionHint,
+  setAccessToken,
+  setSessionHint,
+} from "../api/client";
 
 export interface AuthState {
   user: User | null;
@@ -52,21 +58,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         error: null,
       });
     } catch (err: unknown) {
-      let errorMessage = "Invalid email or password.";
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        errorMessage = err.response.data.detail;
-      }
+      const errorMessage = extractApiErrorMessage(err, "Invalid email or password.");
       set({
         isLoading: false,
         error: errorMessage,
@@ -95,21 +87,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         error: null,
       });
     } catch (err: unknown) {
-      let errorMessage = "Registration failed. Please check your details.";
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        errorMessage = err.response.data.detail;
-      }
+      const errorMessage = extractApiErrorMessage(
+        err,
+        "Registration failed. Please check your details."
+      );
       set({
         isLoading: false,
         error: errorMessage,
@@ -140,9 +121,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ isLoading: false });
       return;
     }
+    if (!hasSessionHint() && !getAccessToken()) {
+      set({
+        user: null,
+        accessToken: null,
+        isAuthenticated: false,
+        isLoading: false,
+      });
+      return;
+    }
     set({ isLoading: true });
     try {
-      // First attempt to refresh token via cookie
+      // First attempt to refresh token via cookie (deduplicated)
       const tokenData = await refreshApi();
       set({
         user: tokenData.user,
@@ -152,24 +142,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         error: null,
       });
     } catch {
-      // Refresh failed or no session cookie, check if we have a current token for getMe
-      try {
-        const user = await getMeApi();
-        set({
-          user,
-          isAuthenticated: true,
-          isLoading: false,
-          error: null,
-        });
-      } catch {
-        setAccessToken(null);
-        set({
-          user: null,
-          accessToken: null,
-          isAuthenticated: false,
-          isLoading: false,
-        });
+      // Only probe /auth/me if an in-memory token already exists
+      if (getAccessToken()) {
+        try {
+          const user = await getMeApi();
+          set({
+            user,
+            isAuthenticated: true,
+            isLoading: false,
+            error: null,
+          });
+          return;
+        } catch {
+          // Fall through to unauthenticated state
+        }
       }
+      setAccessToken(null);
+      setSessionHint(false);
+      set({
+        user: null,
+        accessToken: null,
+        isAuthenticated: false,
+        isLoading: false,
+      });
     }
   },
 }));

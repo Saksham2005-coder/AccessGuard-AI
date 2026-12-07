@@ -68,7 +68,7 @@ async def create_user_session(db: AsyncSession, user: User) -> tuple[str, str]:
     access_token = create_access_token(
         subject=user.id,
         expires_delta=timedelta(minutes=settings.JWT_ACCESS_TOKEN_MINUTES),
-        extra_claims={"email": user.email},
+        extra_claims={"email": user.email, "role": getattr(user, "role", "user")},
     )
 
     # 2. Create long-lived refresh token session in database

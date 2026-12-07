@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    admin,
     assistant,
     auth,
     findings,
@@ -38,6 +39,7 @@ api_v1_router.include_router(github.router)
 api_v1_router.include_router(assistant.router)
 api_v1_router.include_router(responsive.router)
 api_v1_router.include_router(passports.router)
+api_v1_router.include_router(admin.router)
 
 
 

@@ -1,3 +1,4 @@
+from app.db.models.activity_log import UserActivityLog
 from app.db.models.agent_run import AgentRun
 from app.db.models.assistant import AssistantConversation, AssistantMessage
 from app.db.models.domain_verification import ProjectDomainVerification
@@ -39,5 +40,6 @@ __all__ = [
     "ScanSchedule",
     "ScanViewportRun",
     "User",
+    "UserActivityLog",
     "ValidationResult",
 ]

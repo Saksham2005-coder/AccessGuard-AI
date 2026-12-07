@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.core.errors import AuthenticationError
+from app.core.errors import AuthenticationError, AuthorizationError
 from app.core.security import decode_access_token
 from app.db.models.user import User
 from app.db.session import get_db as db_session_generator
@@ -61,3 +61,13 @@ async def get_current_user(
 
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+async def require_admin(current_user: CurrentUserDep) -> User:
+    """Dependency enforcing strict administrator role authorization."""
+    if getattr(current_user, "role", "user") != "admin":
+        raise AuthorizationError("Administrator privileges are required for this resource.")
+    return current_user
+
+
+AdminUserDep = Annotated[User, Depends(require_admin)]

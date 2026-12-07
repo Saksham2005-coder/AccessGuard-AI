@@ -8,6 +8,7 @@ from typing import cast
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select, text
 
 from app.api.router import api_v1_router
 from app.api.v1.health import router as health_router
@@ -20,8 +21,55 @@ from app.core.errors import (
 )
 from app.core.logging import get_logger, setup_logging
 from app.core.request_context import set_request_id
+from app.core.security import get_password_hash
+from app.db.base import Base
+from app.db.models import *  # noqa: F403
+from app.db.models.user import User
+from app.db.session import close_db_engine, get_engine, get_session_maker
+from app.scanner.browser import browser_manager
 
 logger = get_logger("main")
+
+
+async def _ensure_schema_and_seed_admin(settings: Settings) -> None:
+    """Ensure SQLite dev schemas include latest tables/columns and provision admin account."""
+    if settings.APP_ENV == "test":
+        return
+
+    engine = get_engine()
+    try:
+        async with engine.begin() as conn:
+            if "sqlite" in settings.DATABASE_URL:
+                cols_res = await conn.execute(text("PRAGMA table_info(users)"))
+                cols = {row[1] for row in cols_res.fetchall()}
+                if cols and "role" not in cols:
+                    await conn.execute(
+                        text("ALTER TABLE users ADD COLUMN role VARCHAR(32) NOT NULL DEFAULT 'user'")
+                    )
+            await conn.run_sync(Base.metadata.create_all)
+
+        session_factory = get_session_maker()
+        async with session_factory() as session:
+            admin_email = settings.ADMIN_EMAIL.strip().lower()
+            res = await session.execute(select(User).where(User.email == admin_email))
+            admin_user = res.scalar_one_or_none()
+            if admin_user is None:
+                admin_user = User(
+                    email=admin_email,
+                    password_hash=get_password_hash(settings.ADMIN_PASSWORD),
+                    display_name=settings.ADMIN_DISPLAY_NAME,
+                    is_active=True,
+                    role="admin",
+                )
+                session.add(admin_user)
+                await session.commit()
+                logger.info("Seeded platform administrator account", admin_email=admin_email)
+            elif admin_user.role != "admin" or not admin_user.is_active:
+                admin_user.role = "admin"
+                admin_user.is_active = True
+                await session.commit()
+    except Exception as exc:
+        logger.warning("Admin seed / schema sync skipped", error=str(exc))
 
 
 @asynccontextmanager
@@ -38,10 +86,13 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Validate security constraints in production
     settings.validate_runtime_security()
+    await _ensure_schema_and_seed_admin(settings)
 
     yield
 
     logger.info("AccessGuard AI shutting down")
+    await browser_manager.close()
+    await close_db_engine()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -64,11 +115,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         req_id = set_request_id(inbound_req_id)
         start_time = time.perf_counter()
 
+        forwarded_for = request.headers.get("X-Forwarded-For")
+        client_ip = (
+            forwarded_for.split(",")[0].strip()
+            if forwarded_for
+            else (request.client.host if request.client else "unknown")
+        )
+
         logger.info(
             "Request started",
             method=request.method,
             path=request.url.path,
-            client_ip=request.client.host if request.client else "unknown",
+            client_ip=client_ip,
             request_id=req_id,
         )
 
