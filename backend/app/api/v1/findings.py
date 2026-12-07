@@ -3,6 +3,7 @@
 import uuid
 
 from fastapi import APIRouter, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -14,8 +15,13 @@ from app.db.models.scan import Scan
 from app.db.models.scan_page import ScanPage
 from app.schemas.finding import (
     FindingDetailResponse,
+    FindingEvidenceResponse,
     FindingListResponse,
     FindingResponse,
+)
+from app.services.evidence_service import (
+    get_finding_evidence,
+    get_finding_screenshot_artifact,
 )
 
 router = APIRouter(tags=["findings"])
@@ -86,6 +92,46 @@ async def get_finding_by_id(
         raise NotFoundError("Finding not found or access unauthorized.")
 
     return FindingDetailResponse.model_validate(finding)
+
+
+@router.get(
+    "/findings/{finding_id}/evidence",
+    response_model=FindingEvidenceResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_finding_visual_evidence(
+    finding_id: uuid.UUID,
+    current_user: CurrentUserDep,
+    db: DbDep,
+) -> FindingEvidenceResponse:
+    """Retrieve complete visual screenshot, DOM, node bounding boxes, and WCAG evidence for a finding."""
+    return await get_finding_evidence(
+        db=db,
+        finding_id=finding_id,
+        user_id=current_user.id,
+    )
+
+
+@router.get(
+    "/findings/{finding_id}/evidence/screenshot",
+    status_code=status.HTTP_200_OK,
+)
+async def get_finding_evidence_screenshot(
+    finding_id: uuid.UUID,
+    current_user: CurrentUserDep,
+    db: DbDep,
+) -> FileResponse:
+    """Serve authenticated screenshot PNG associated with an authorized finding."""
+    resolved_path = await get_finding_screenshot_artifact(
+        db=db,
+        finding_id=finding_id,
+        user_id=current_user.id,
+    )
+    return FileResponse(
+        path=str(resolved_path),
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
 
 
 @router.get(

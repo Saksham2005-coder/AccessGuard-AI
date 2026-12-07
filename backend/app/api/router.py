@@ -12,6 +12,7 @@ from app.api.v1 import (
     investigations,
     keyboard,
     knowledge,
+    manual_audits,
     passports,
     projects,
     regression,
@@ -39,6 +40,7 @@ api_v1_router.include_router(github.router)
 api_v1_router.include_router(assistant.router)
 api_v1_router.include_router(responsive.router)
 api_v1_router.include_router(passports.router)
+api_v1_router.include_router(manual_audits.router)
 api_v1_router.include_router(admin.router)
 
 

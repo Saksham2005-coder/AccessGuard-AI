@@ -34,6 +34,9 @@ const KnowledgePage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
 );
+const ManualAuditPage = lazy(() =>
+  import("./pages/ManualAuditPage").then((m) => ({ default: m.ManualAuditPage }))
+);
 const AdminPage = lazy(() =>
   import("./pages/AdminPage").then((m) => ({ default: m.AdminPage }))
 );
@@ -87,6 +90,7 @@ export default function App() {
                 <Route path="projects" element={<ProjectsPage />} />
                 <Route path="scans" element={<ScansPage />} />
                 <Route path="findings" element={<FindingsPage />} />
+                <Route path="manual-audit" element={<ManualAuditPage />} />
                 <Route path="remediations" element={<RemediationsPage />} />
                 <Route path="reports" element={<ReportsPage />} />
                 <Route path="knowledge" element={<KnowledgePage />} />

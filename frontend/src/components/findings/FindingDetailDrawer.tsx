@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   Check,
-  Code,
   Copy,
   ExternalLink,
   Sparkles,
@@ -11,9 +11,10 @@ import {
 import { Dialog } from "../ui/Dialog";
 import { Button } from "../ui/Button";
 import { Badge } from "../ui/Badge";
-import { FindingDetail } from "../../api/findings";
+import { FindingDetail, getFindingEvidenceApi } from "../../api/findings";
 import { generateRemediationApi } from "../../api/remediations";
 import { extractApiErrorMessage } from "../../api/client";
+import { VisualEvidenceInspector } from "./VisualEvidenceInspector";
 
 export interface FindingDetailDrawerProps {
   finding: FindingDetail | null;
@@ -32,6 +33,17 @@ export function FindingDetailDrawer({
   const [copiedSelector, setCopiedSelector] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [remediateError, setRemediateError] = useState<string | null>(null);
+
+  const {
+    data: evidence,
+    isLoading: evidenceLoading,
+    isError: evidenceError,
+  } = useQuery({
+    queryKey: ["findingEvidence", finding?.id],
+    queryFn: () => getFindingEvidenceApi(finding!.id),
+    enabled: Boolean(isOpen && finding?.id),
+    retry: false,
+  });
 
   if (!finding) return null;
 
@@ -86,7 +98,7 @@ export function FindingDetailDrawer({
       onClose={onClose}
       title={`Finding: ${finding.axe_rule_id}`}
       description={finding.description}
-      className="max-w-2xl"
+      className="max-w-4xl"
     >
       <div className="space-y-4 pt-2">
         {/* Severity & Criteria Header Banner */}
@@ -100,6 +112,9 @@ export function FindingDetailDrawer({
               className="capitalize font-semibold text-xs"
             >
               {finding.impact || "unspecified"}
+            </Badge>
+            <Badge variant={finding.is_incomplete ? "warning" : "outline"} className="text-xs">
+              {finding.is_incomplete ? "Needs Manual Verification" : "Automated Violation"}
             </Badge>
           </div>
 
@@ -164,31 +179,15 @@ export function FindingDetailDrawer({
           </div>
         )}
 
-        {/* Offending HTML Snippet */}
-        {finding.html_snippet && (
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              <Code className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-              <span>Target HTML Snippet</span>
-            </div>
-            <pre className="p-3 rounded-xl border border-[var(--border-graphite)] bg-[var(--bg-input)] text-[var(--text-primary)] text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all select-all">
-              {finding.html_snippet}
-            </pre>
-          </div>
-        )}
-
-        {/* Failure Summary */}
-        {finding.failure_summary && (
-          <div className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs">
-            <div className="font-semibold text-[#FB7185] flex items-center gap-1.5 mb-1">
-              <AlertCircle className="h-3.5 w-3.5" />
-              <span>axe-core Failure Diagnostics</span>
-            </div>
-            <p className="text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap">
-              {finding.failure_summary}
-            </p>
-          </div>
-        )}
+        {/* Visual Accessibility Evidence Inspector (4-tab workflow) */}
+        <VisualEvidenceInspector
+          finding={finding}
+          evidence={evidence}
+          isLoading={evidenceLoading}
+          isError={evidenceError}
+          onCopySelector={(sel) => handleCopySelector(sel)}
+          copiedSelector={copiedSelector}
+        />
 
         {remediateError && (
           <div

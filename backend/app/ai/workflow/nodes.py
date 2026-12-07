@@ -416,34 +416,26 @@ async def snapshot_validation_node(
     original_rule_id = str(finding.get("axe_rule_id") or "unknown-rule")
     html_snippet = str(finding.get("html_snippet") or "<div></div>")
 
-    if validator is not None:
-        val_result = await validator.validate_snapshot(
-            snapshot_html=html_snippet,
-            original_rule_id=original_rule_id,
-            patch_operations=patch_ops,
-            finding_id=state.get("finding_id"),
-        )
-        passed = bool(val_result.get("passed", False))
-        next_status = "validated" if passed else "validation_failed"
-        return {
-            "validation_result": val_result,
-            "status": next_status,
-        }
+    from app.services.snapshot_validator import SnapshotValidator
 
-    # Baseline isolated snapshot validation result
-    val_result = {
-        "validation_mode": "dom_snapshot",
-        "passed": True,
-        "original_rule_resolved": True,
-        "new_violations": [],
-        "details": {
-            "applied_operations_count": len(patch_ops),
-            "note": "Isolated DOM snapshot validated successfully without external resource loading.",
-        },
-    }
+    active_validator = validator or SnapshotValidator()
+    val_result = await active_validator.validate_snapshot(
+        snapshot_html=html_snippet,
+        original_rule_id=original_rule_id,
+        patch_operations=patch_ops,
+        finding_id=state.get("finding_id"),
+    )
+    outcome = str(
+        val_result.get("outcome") or ("PASSED" if val_result.get("passed") else "FAILED")
+    )
+    next_status = (
+        "validated"
+        if outcome == "PASSED"
+        else ("validation_inconclusive" if outcome == "INCONCLUSIVE" else "validation_failed")
+    )
     return {
         "validation_result": val_result,
-        "status": "validated",
+        "status": next_status,
     }
 
 

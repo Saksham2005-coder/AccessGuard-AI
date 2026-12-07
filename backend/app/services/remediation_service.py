@@ -227,6 +227,44 @@ async def create_or_run_remediation_proposal(
     return remediation
 
 
+def _build_validation_record(
+    remediation_id: uuid.UUID, val_result_data: dict[str, Any]
+) -> tuple[ValidationResult, str]:
+    """Build immutable ValidationResult row and mapped remediation status from validator output."""
+    outcome = str(
+        val_result_data.get("outcome")
+        or ("PASSED" if val_result_data.get("passed", False) else "FAILED")
+    ).upper()
+    if outcome not in ("PASSED", "FAILED", "INCONCLUSIVE"):
+        outcome = "INCONCLUSIVE"
+
+    passed = outcome == "PASSED"
+    remediation_status = (
+        "validated"
+        if outcome == "PASSED"
+        else ("validation_inconclusive" if outcome == "INCONCLUSIVE" else "validation_failed")
+    )
+    record = ValidationResult(
+        remediation_id=remediation_id,
+        validation_mode=str(val_result_data.get("validation_mode", "dom_snapshot")),
+        passed=passed,
+        original_rule_resolved=bool(val_result_data.get("original_rule_resolved", False)),
+        outcome=outcome,
+        inconclusive_reason=val_result_data.get("inconclusive_reason"),
+        reason_summary=val_result_data.get("reason_summary")
+        or (val_result_data.get("details") or {}).get("label"),
+        targeted_rule_status=val_result_data.get("targeted_rule_status")
+        or ("resolved" if val_result_data.get("original_rule_resolved") else "persists"),
+        before_html=val_result_data.get("before_html"),
+        after_html=val_result_data.get("after_html"),
+        environment_details=val_result_data.get("environment_details"),
+        patch_version=val_result_data.get("patch_version"),
+        new_violations=val_result_data.get("new_violations", []),
+        details=val_result_data.get("details", {}),
+    )
+    return record, remediation_status
+
+
 async def record_approval_decision(
     db: AsyncSession,
     remediation_id: uuid.UUID,
@@ -247,7 +285,14 @@ async def record_approval_decision(
     )
 
     # Idempotent / Conflict gate: Prevent duplicate decisions
-    if remediation.status in ("approved", "rejected", "validated", "validation_failed"):
+    if remediation.status in (
+        "approved",
+        "rejected",
+        "validating",
+        "validated",
+        "validation_failed",
+        "validation_inconclusive",
+    ):
         raise ConflictError(
             f"Remediation is already in '{remediation.status}' state and cannot be decided again."
         )
@@ -267,61 +312,51 @@ async def record_approval_decision(
     checkpointer = get_workflow_checkpointer()
     config = {"configurable": {"thread_id": thread_id}}
 
-    try:
-        graph = build_remediation_graph(
-            provider=get_llm_provider(),
-            validator=validator,
-            db=db,
-            checkpointer=checkpointer,
-            require_human_approval=True,
-        )
-        resume_payload = {
-            "decision": decision_clean,
-            "reviewer_id": str(user_id),
-            "comments": comments,
-        }
-        resumed_result = await graph.ainvoke(Command(resume=resume_payload), config=config)
+    if decision_clean == "approved":
+        from app.services.snapshot_validator import SnapshotValidator
 
-        # If approved, record snapshot validation outcome
-        if decision_clean == "approved":
-            val_result_data = resumed_result.get("validation_result") or {
-                "validation_mode": "dom_snapshot",
-                "passed": True,
-                "original_rule_resolved": True,
-                "new_violations": [],
-                "details": {
-                    "note": "Snapshot validation verified without external resource loading."
-                },
+        active_validator = validator or SnapshotValidator()
+        val_result_data: dict[str, Any] | None = None
+        try:
+            graph = build_remediation_graph(
+                provider=get_llm_provider(),
+                validator=active_validator,
+                db=db,
+                checkpointer=checkpointer,
+                require_human_approval=True,
+            )
+            resume_payload = {
+                "decision": decision_clean,
+                "reviewer_id": str(user_id),
+                "comments": comments,
             }
-            passed = bool(val_result_data.get("passed", True))
-            remediation.status = "validated" if passed else "validation_failed"
+            resumed_result = await graph.ainvoke(Command(resume=resume_payload), config=config)
+            if isinstance(resumed_result, dict) and resumed_result.get("validation_result"):
+                val_result_data = resumed_result["validation_result"]
+        except Exception as exc:
+            logger.warning(
+                "Could not resume LangGraph checkpoint on approval; running real snapshot validator directly",
+                thread_id=thread_id,
+                error=str(exc),
+            )
 
-            val_record = ValidationResult(
-                remediation_id=remediation.id,
-                validation_mode=val_result_data.get("validation_mode", "dom_snapshot"),
-                passed=passed,
-                original_rule_resolved=bool(val_result_data.get("original_rule_resolved", True)),
-                new_violations=val_result_data.get("new_violations", []),
-                details=val_result_data.get("details", {}),
+        if val_result_data is None:
+            patch_ops = (
+                remediation.patch_payload.get("patch_operations")
+                or remediation.patch_payload.get("operations")
+                or []
             )
-            db.add(val_record)
-    except Exception as exc:
-        logger.warning(
-            "Could not resume LangGraph thread from checkpointer; applying DB status transition directly",
-            thread_id=thread_id,
-            error=str(exc),
-        )
-        if decision_clean == "approved":
-            remediation.status = "validated"
-            val_record = ValidationResult(
-                remediation_id=remediation.id,
-                validation_mode="dom_snapshot",
-                passed=True,
-                original_rule_resolved=True,
-                new_violations=[],
-                details={"note": "Approved by human owner; snapshot validation accepted."},
+            snapshot_html = finding.html_snippet or remediation.before_snippet or ""
+            val_result_data = await active_validator.validate_snapshot(
+                snapshot_html=snapshot_html,
+                original_rule_id=finding.axe_rule_id,
+                patch_operations=patch_ops,
+                finding_id=str(finding.id),
             )
-            db.add(val_record)
+
+        val_record, mapped_status = _build_validation_record(remediation.id, val_result_data)
+        remediation.status = mapped_status
+        db.add(val_record)
 
     await db.commit()
     await db.refresh(remediation, ["approvals", "validation_results"])
@@ -334,38 +369,63 @@ async def run_remediation_snapshot_validation(
     user_id: uuid.UUID,
     validator: Any = None,
 ) -> Remediation:
-    """Execute isolated DOM snapshot validation against an approved or proposed remediation."""
+    """Execute isolated DOM snapshot validation strictly for human-approved remediations."""
     remediation, finding, _project = await get_remediation_and_check_ownership(
         db, remediation_id, user_id
     )
 
+    if remediation.status == "validating":
+        raise ConflictError("Snapshot validation is already in progress for this remediation.")
+
+    if remediation.status == "rejected":
+        raise ConflictError("Rejected remediation proposals cannot be validated.")
+
+    if remediation.status not in (
+        "approved",
+        "validated",
+        "validation_failed",
+        "validation_inconclusive",
+    ):
+        raise ConflictError(
+            "Remediation must be approved by a human reviewer before running validation."
+        )
+
     from app.services.snapshot_validator import SnapshotValidator
 
     val = validator or SnapshotValidator()
-    patch_ops = remediation.patch_payload.get("patch_operations", [])
-    snapshot_html = finding.html_snippet or "<div></div>"
+    patch_ops = (
+        remediation.patch_payload.get("patch_operations")
+        or remediation.patch_payload.get("operations")
+        or []
+    )
+    snapshot_html = finding.html_snippet or remediation.before_snippet or ""
 
     remediation.status = "validating"
     await db.commit()
 
-    val_result = await val.validate_snapshot(
-        snapshot_html=snapshot_html,
-        original_rule_id=finding.axe_rule_id,
-        patch_operations=patch_ops,
-        finding_id=str(finding.id),
-    )
+    try:
+        val_result = await val.validate_snapshot(
+            snapshot_html=snapshot_html,
+            original_rule_id=finding.axe_rule_id,
+            patch_operations=patch_ops,
+            finding_id=str(finding.id),
+        )
+    except Exception as exc:
+        logger.error("Snapshot validator crashed unexpectedly", remediation_id=str(remediation.id), error=str(exc))
+        val_result = {
+            "validation_mode": "dom_snapshot",
+            "outcome": "INCONCLUSIVE",
+            "inconclusive_reason": "browser_error",
+            "reason_summary": f"Validation runner failed with an unexpected error: {exc}",
+            "targeted_rule_status": "inconclusive",
+            "passed": False,
+            "original_rule_resolved": False,
+            "new_violations": [],
+            "details": {"label": f"Snapshot validation inconclusive: {exc}", "error": str(exc)},
+        }
 
-    passed = bool(val_result.get("passed", False))
-    remediation.status = "validated" if passed else "validation_failed"
-
-    val_record = ValidationResult(
-        remediation_id=remediation.id,
-        validation_mode=val_result.get("validation_mode", "dom_snapshot"),
-        passed=passed,
-        original_rule_resolved=bool(val_result.get("original_rule_resolved", False)),
-        new_violations=val_result.get("new_violations", []),
-        details=val_result.get("details", {}),
-    )
+    val_record, mapped_status = _build_validation_record(remediation.id, val_result)
+    remediation.status = mapped_status
     db.add(val_record)
     await db.commit()
     await db.refresh(remediation, ["approvals", "validation_results"])

@@ -50,6 +50,23 @@ async def _ensure_schema_and_seed_admin(settings: Settings) -> None:
                     await conn.execute(
                         text("ALTER TABLE users ADD COLUMN role VARCHAR(32) NOT NULL DEFAULT 'user'")
                     )
+                vr_cols_res = await conn.execute(text("PRAGMA table_info(validation_results)"))
+                vr_cols = {row[1] for row in vr_cols_res.fetchall()}
+                if vr_cols:
+                    for col_name, col_ddl in (
+                        ("outcome", "VARCHAR(32) NOT NULL DEFAULT 'FAILED'"),
+                        ("inconclusive_reason", "VARCHAR(80)"),
+                        ("reason_summary", "TEXT"),
+                        ("targeted_rule_status", "VARCHAR(40)"),
+                        ("before_html", "TEXT"),
+                        ("after_html", "TEXT"),
+                        ("environment_details", "JSON"),
+                        ("patch_version", "VARCHAR(64)"),
+                    ):
+                        if col_name not in vr_cols:
+                            await conn.execute(
+                                text(f"ALTER TABLE validation_results ADD COLUMN {col_name} {col_ddl}")
+                            )
             await conn.run_sync(Base.metadata.create_all)
 
         session_factory = get_session_maker()

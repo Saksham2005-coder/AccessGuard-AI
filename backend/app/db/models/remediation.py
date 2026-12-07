@@ -158,6 +158,40 @@ class ValidationResult(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         default=dict,
         nullable=False,
     )
+    outcome: Mapped[str] = mapped_column(
+        String(32),
+        default="FAILED",
+        server_default="FAILED",
+        nullable=False,
+    )  # PASSED, FAILED, INCONCLUSIVE
+    inconclusive_reason: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )
+    reason_summary: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    targeted_rule_status: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )  # resolved, persists, inconclusive
+    before_html: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    after_html: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    environment_details: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"),
+        nullable=True,
+    )
+    patch_version: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
 
     # Relationships
     remediation: Mapped["Remediation"] = relationship(

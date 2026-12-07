@@ -15,6 +15,14 @@ export interface ValidationResult {
   validation_mode: string;
   passed: boolean;
   original_rule_resolved: boolean;
+  outcome?: "PASSED" | "FAILED" | "INCONCLUSIVE" | string;
+  inconclusive_reason?: string | null;
+  reason_summary?: string | null;
+  targeted_rule_status?: "resolved" | "persists" | "inconclusive" | string | null;
+  before_html?: string | null;
+  after_html?: string | null;
+  environment_details?: Record<string, unknown> | null;
+  patch_version?: string | null;
   new_violations: Array<Record<string, unknown>>;
   details: Record<string, unknown>;
   created_at: string;
@@ -24,11 +32,14 @@ export interface Remediation {
   id: string;
   finding_id: string;
   status:
+    | "proposed"
     | "pending_approval"
     | "approved"
     | "rejected"
+    | "validating"
     | "validated"
     | "validation_failed"
+    | "validation_inconclusive"
     | string;
   root_cause: string;
   recommendation: string;

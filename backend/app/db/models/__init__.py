@@ -5,6 +5,11 @@ from app.db.models.domain_verification import ProjectDomainVerification
 from app.db.models.finding import Finding, FindingNode
 from app.db.models.github import GitHubIntegration, GitHubReviewRecord
 from app.db.models.knowledge import KnowledgeChunk, KnowledgeSource
+from app.db.models.manual_audit import (
+    ManualAuditEvidence,
+    ManualAuditItem,
+    ManualAuditRevision,
+)
 from app.db.models.passport import CompliancePassport
 from app.db.models.project import Project
 from app.db.models.refresh_session import RefreshSession
@@ -28,6 +33,9 @@ __all__ = [
     "InAppNotification",
     "KnowledgeChunk",
     "KnowledgeSource",
+    "ManualAuditEvidence",
+    "ManualAuditItem",
+    "ManualAuditRevision",
     "Project",
     "ProjectBaseline",
     "ProjectDomainVerification",

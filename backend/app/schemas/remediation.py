@@ -44,6 +44,14 @@ class ValidationResultResponse(BaseModel):
     validation_mode: str
     passed: bool
     original_rule_resolved: bool
+    outcome: Literal["PASSED", "FAILED", "INCONCLUSIVE"] | str = "FAILED"
+    inconclusive_reason: str | None = None
+    reason_summary: str | None = None
+    targeted_rule_status: str | None = None
+    before_html: str | None = None
+    after_html: str | None = None
+    environment_details: dict[str, Any] | None = None
+    patch_version: str | None = None
     new_violations: list[dict[str, Any]] = Field(default_factory=list)
     details: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime

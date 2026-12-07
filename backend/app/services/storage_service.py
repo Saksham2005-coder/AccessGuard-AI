@@ -134,3 +134,21 @@ def resolve_artifact_path(storage_key: str) -> Path | None:
         return None
 
     return target_path
+
+
+def save_manual_evidence_file(
+    project_id: uuid.UUID,
+    item_id: uuid.UUID,
+    evidence_id: uuid.UUID,
+    extension: str,
+    file_bytes: bytes,
+) -> str:
+    """Persist validated manual audit evidence artifact under tenant-scoped storage root."""
+    storage_root = get_storage_root()
+    target_dir = storage_root / "manual_evidence" / str(project_id) / str(item_id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    safe_ext = extension.lstrip(".").lower()
+    filename = f"{evidence_id}.{safe_ext}"
+    file_path = target_dir / filename
+    file_path.write_bytes(file_bytes)
+    return f"manual_evidence/{project_id}/{item_id}/{filename}"

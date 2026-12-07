@@ -7,6 +7,8 @@ import {
   Clock,
   Code,
   FileCheck2,
+  HelpCircle,
+  History,
   Play,
   Shield,
   SlidersHorizontal,
@@ -29,6 +31,7 @@ import {
   Remediation,
 } from "../api/remediations";
 import { LiveComparisonModal } from "../components/remediations/LiveComparisonModal";
+import { ValidationReportModal } from "../components/remediations/ValidationReportModal";
 
 export function RemediationsPage() {
   const [searchParams] = useSearchParams();
@@ -37,6 +40,7 @@ export function RemediationsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [selectedRemediation, setSelectedRemediation] = useState<Remediation | null>(null);
   const [comparisonRemediationId, setComparisonRemediationId] = useState<string | null>(null);
+  const [reportRemediationId, setReportRemediationId] = useState<string | null>(null);
   const [actionType, setActionType] = useState<"approve" | "reject" | null>(null);
   const [comments, setComments] = useState<string>("");
 
@@ -135,6 +139,13 @@ export function RemediationsPage() {
             <span>Validation Failed</span>
           </Badge>
         );
+      case "validation_inconclusive":
+        return (
+          <Badge variant="warning" className="gap-1.5 font-semibold">
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span>Inconclusive</span>
+          </Badge>
+        );
       default:
         return (
           <Badge variant="warning" className="gap-1.5 font-semibold">
@@ -171,6 +182,7 @@ export function RemediationsPage() {
             <option value="approved" className="bg-[#1D2229]">Approved</option>
             <option value="validated" className="bg-[#1D2229]">Snapshot Validated</option>
             <option value="validation_failed" className="bg-[#1D2229]">Validation Failed</option>
+            <option value="validation_inconclusive" className="bg-[#1D2229]">Inconclusive</option>
             <option value="rejected" className="bg-[#1D2229]">Rejected</option>
           </select>
         </div>
@@ -347,34 +359,43 @@ export function RemediationsPage() {
                   </div>
 
                   {/* Validation Results Audit Banner */}
-                  {latestValidation && (
-                    <div
-                      className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-                        latestValidation.passed
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-[#34D399]"
-                          : "border-rose-500/30 bg-rose-500/10 text-[#FB7185]"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        {latestValidation.passed ? (
-                          <FileCheck2 className="h-4 w-4 text-[#34D399]" />
-                        ) : (
-                          <AlertTriangle className="h-4 w-4 text-[#FB7185]" />
-                        )}
-                        <span>
-                          Isolated snapshot test:{" "}
-                          <strong>
-                            {latestValidation.passed
-                              ? "Clean Pass (Original rule resolved, zero regressions)"
-                              : "Validation Flagged New Regressions"}
-                          </strong>
+                  {latestValidation && (() => {
+                    const vrOutcome = (
+                      latestValidation.outcome ||
+                      (latestValidation.passed ? "PASSED" : "FAILED")
+                    ).toUpperCase();
+                    const bannerStyle =
+                      vrOutcome === "PASSED"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-[#34D399]"
+                        : vrOutcome === "INCONCLUSIVE"
+                        ? "border-amber-500/30 bg-amber-500/10 text-[#FBBF24]"
+                        : "border-rose-500/30 bg-rose-500/10 text-[#FB7185]";
+                    const bannerText =
+                      vrOutcome === "PASSED"
+                        ? "Clean Pass (Original rule resolved, zero regressions)"
+                        : vrOutcome === "INCONCLUSIVE"
+                        ? `Inconclusive (${latestValidation.inconclusive_reason || "verification incomplete"})`
+                        : "Validation Flagged New Regressions";
+                    return (
+                      <div className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${bannerStyle}`}>
+                        <div className="flex items-center gap-2">
+                          {vrOutcome === "PASSED" ? (
+                            <FileCheck2 className="h-4 w-4 text-[#34D399] shrink-0" />
+                          ) : vrOutcome === "INCONCLUSIVE" ? (
+                            <HelpCircle className="h-4 w-4 text-[#FBBF24] shrink-0" />
+                          ) : (
+                            <AlertTriangle className="h-4 w-4 text-[#FB7185] shrink-0" />
+                          )}
+                          <span>
+                            Isolated snapshot test: <strong>{bannerText}</strong>
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-[#9CA3AF] font-mono">
+                          {new Date(latestValidation.created_at).toLocaleTimeString()}
                         </span>
                       </div>
-                      <span className="text-[11px] text-[#9CA3AF] font-mono">
-                        {new Date(latestValidation.created_at).toLocaleTimeString()}
-                      </span>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Human Approvals Audit Log */}
                   {r.approvals && r.approvals.length > 0 && (
@@ -403,6 +424,20 @@ export function RemediationsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* Validation Report & History */}
+                      {(r.validation_results?.length > 0 || isApproved) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setReportRemediationId(r.id)}
+                          className="text-xs gap-1.5"
+                          title="Inspect full before/after validation report and chronological attempts"
+                        >
+                          <History className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                          <span>Validation Report ({r.validation_results?.length || 0})</span>
+                        </Button>
+                      )}
+
                       {/* Compare button */}
                       <Button
                         size="sm"
@@ -523,6 +558,14 @@ export function RemediationsPage() {
           remediations.find((rem) => rem.id === comparisonRemediationId)?.status ===
           "pending_approval"
         }
+      />
+      {/* Validation Report & Multi-Attempt History Modal */}
+      <ValidationReportModal
+        remediation={remediations.find((rem) => rem.id === reportRemediationId) || null}
+        isOpen={Boolean(reportRemediationId)}
+        onClose={() => setReportRemediationId(null)}
+        onRerunValidation={(id) => validateMutation.mutate(id)}
+        isRerunning={validateMutation.isPending}
       />
     </div>
   );
