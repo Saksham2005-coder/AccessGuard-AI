@@ -223,7 +223,7 @@ export const CompliancePassportModal: React.FC<CompliancePassportModalProps> = (
             <button
               onClick={handleGenerateNewVersion}
               disabled={generating || loading}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#111315] transition-colors disabled:opacity-50"
               data-testid="generate-passport-btn"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`} />

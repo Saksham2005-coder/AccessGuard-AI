@@ -5,7 +5,9 @@ export interface KnowledgeSource {
   source_key: string;
   title: string;
   standard_version?: string;
-  canonical_url: string;
+  publisher?: string;
+  source_url?: string;
+  canonical_url?: string;
   description?: string;
   is_active: boolean;
 }

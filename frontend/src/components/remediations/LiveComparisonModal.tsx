@@ -20,6 +20,7 @@ import {
   getRemediationComparisonApi,
   runRemediationComparisonApi,
 } from "../../api/remediations";
+import { useAuthorizedImage } from "../../hooks/useAuthorizedImage";
 
 export interface LiveComparisonModalProps {
   remediationId: string | null;
@@ -44,6 +45,8 @@ export function LiveComparisonModal({
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"split" | "wipe" | "diff" | "audit">("split");
   const [wipePercent, setWipePercent] = useState<number>(50);
+  const beforeScreenshotSrc = useAuthorizedImage(data?.before_screenshot_url);
+  const afterScreenshotSrc = useAuthorizedImage(data?.after_screenshot_url);
 
   useEffect(() => {
     if (!isOpen || !remediationId) return;
@@ -247,9 +250,9 @@ export function LiveComparisonModal({
               </div>
 
               <div className="rounded-xl border border-[#303741] bg-[#111315] p-3 overflow-auto max-h-[460px] min-h-[260px] flex items-center justify-center">
-                {data.before_screenshot_url ? (
+                {beforeScreenshotSrc ? (
                   <img
-                    src={data.before_screenshot_url}
+                    src={beforeScreenshotSrc}
                     alt="Original isolated snapshot before remediation"
                     className="max-h-[440px] max-w-full rounded border border-[#303741] object-contain"
                   />
@@ -278,9 +281,9 @@ export function LiveComparisonModal({
               </div>
 
               <div className="rounded-xl border border-[#303741] bg-[#111315] p-3 overflow-auto max-h-[460px] min-h-[260px] flex items-center justify-center">
-                {data.after_screenshot_url ? (
+                {afterScreenshotSrc ? (
                   <img
-                    src={data.after_screenshot_url}
+                    src={afterScreenshotSrc}
                     alt="Proposed isolated snapshot after remediation patch"
                     className="max-h-[440px] max-w-full rounded border border-[#303741] object-contain"
                   />
@@ -337,11 +340,11 @@ export function LiveComparisonModal({
             />
 
             <div className="relative rounded-xl border border-[#303741] bg-[#111315] overflow-hidden h-[420px] flex items-center justify-center">
-              {data.after_screenshot_url && data.before_screenshot_url ? (
+              {afterScreenshotSrc && beforeScreenshotSrc ? (
                 <div className="relative w-full h-full flex items-center justify-center">
                   {/* Underneath: After screenshot */}
                   <img
-                    src={data.after_screenshot_url}
+                    src={afterScreenshotSrc}
                     alt="Proposed snapshot"
                     className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                   />
@@ -352,7 +355,7 @@ export function LiveComparisonModal({
                     style={{ width: `${wipePercent}%` }}
                   >
                     <img
-                      src={data.before_screenshot_url}
+                      src={beforeScreenshotSrc}
                       alt="Original snapshot"
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none max-w-none"
                     />

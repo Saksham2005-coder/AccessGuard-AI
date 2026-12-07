@@ -16,8 +16,10 @@ import {
   ResponsiveMatrixReport,
   ViewportFindingDiff,
   getResponsiveMatrix,
+  normalizeResponsiveMatrix,
   runResponsiveMatrix,
 } from '../../api/responsive';
+import { extractApiErrorMessage } from '../../api/client';
 
 interface ResponsiveMatrixModalProps {
   isOpen: boolean;
@@ -44,10 +46,9 @@ export const ResponsiveMatrixModal: React.FC<ResponsiveMatrixModalProps> = ({
       setRecomputing(true);
       setError(null);
       const data = await runResponsiveMatrix(scanId, { force_recompute: true });
-      setReport(data);
+      setReport(normalizeResponsiveMatrix(data));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to evaluate responsive test matrix';
-      setError(msg);
+      setError(extractApiErrorMessage(err, 'Failed to evaluate responsive test matrix'));
     } finally {
       setRecomputing(false);
     }
@@ -58,14 +59,15 @@ export const ResponsiveMatrixModal: React.FC<ResponsiveMatrixModalProps> = ({
     let isMounted = true;
 
     const loadInitialMatrix = async () => {
+      setLoading(true);
+      setError(null);
       try {
         const data = await getResponsiveMatrix(scanId);
         if (!isMounted) return;
-        setReport(data);
+        setReport(normalizeResponsiveMatrix(data));
       } catch (err: unknown) {
         if (!isMounted) return;
-        const msg = err instanceof Error ? err.message : 'Failed to evaluate responsive test matrix';
-        setError(msg);
+        setError(extractApiErrorMessage(err, 'Failed to evaluate responsive test matrix'));
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -105,15 +107,18 @@ export const ResponsiveMatrixModal: React.FC<ResponsiveMatrixModalProps> = ({
   };
 
   // Filter findings based on selected viewport and tab
+  const getFindingViewports = (f: ViewportFindingDiff): string[] =>
+    f.viewports_affected ?? f.viewports_detected ?? [];
+
   const getFilteredFindings = (): { shared: ViewportFindingDiff[]; specific: ViewportFindingDiff[] } => {
     if (!report) return { shared: [], specific: [] };
 
-    let shared = report.shared_findings;
-    let specific = report.viewport_specific_findings;
+    let shared = report.shared_findings ?? [];
+    let specific = report.viewport_specific_findings ?? [];
 
     if (selectedViewport !== 'all') {
-      shared = shared.filter((f) => f.viewports_affected.includes(selectedViewport));
-      specific = specific.filter((f) => f.viewports_affected.includes(selectedViewport));
+      shared = shared.filter((f) => getFindingViewports(f).includes(selectedViewport));
+      specific = specific.filter((f) => getFindingViewports(f).includes(selectedViewport));
     }
 
     return { shared, specific };
@@ -141,7 +146,7 @@ export const ResponsiveMatrixModal: React.FC<ResponsiveMatrixModalProps> = ({
           <button
             onClick={handleRecompute}
             disabled={recomputing || loading}
-            className="flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#111315] transition-colors disabled:opacity-50"
             data-testid="recompute-matrix-btn"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${recomputing ? 'animate-spin' : ''}`} />
@@ -332,7 +337,7 @@ export const ResponsiveMatrixModal: React.FC<ResponsiveMatrixModalProps> = ({
                             </Badge>
                           </div>
                           <div className="flex items-center gap-1">
-                            {finding.viewports_affected.map((vp) => (
+                            {getFindingViewports(finding).map((vp) => (
                               <span
                                 key={vp}
                                 className="px-2 py-0.5 rounded text-[10px] font-mono bg-neutral-800 text-neutral-300 capitalize"
@@ -387,7 +392,7 @@ export const ResponsiveMatrixModal: React.FC<ResponsiveMatrixModalProps> = ({
                           </div>
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-neutral-400 mr-1">Only on:</span>
-                            {finding.viewports_affected.map((vp) => (
+                            {getFindingViewports(finding).map((vp) => (
                               <span
                                 key={vp}
                                 className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-900/50 text-purple-200 capitalize border border-purple-700/50"

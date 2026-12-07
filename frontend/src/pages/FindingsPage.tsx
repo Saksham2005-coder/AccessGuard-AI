@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Search,
@@ -18,11 +19,16 @@ import {
 import { FindingDetailDrawer } from "../components/findings/FindingDetailDrawer";
 
 export function FindingsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [selectedImpact, setSelectedImpact] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [manualFindingId, setManualFindingId] = useState<string | null>(null);
+  const [isDetailClosed, setIsDetailClosed] = useState(false);
+
+  const paramFindingId = searchParams.get("finding_id");
+  const selectedFindingId = manualFindingId ?? (isDetailClosed ? null : paramFindingId);
+  const isDetailOpen = Boolean(selectedFindingId);
 
   // Fetch projects for filtering
   const { data: projectsData } = useQuery({
@@ -54,8 +60,8 @@ export function FindingsPage() {
   });
 
   const handleOpenDetail = (findingId: string) => {
-    setSelectedFindingId(findingId);
-    setIsDetailOpen(true);
+    setIsDetailClosed(false);
+    setManualFindingId(findingId);
   };
 
   // Client-side text filter by rule ID or selector
@@ -103,13 +109,13 @@ export function FindingsPage() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           {/* Search Input */}
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#6B7280]" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#9CA3AF]" />
             <input
               type="text"
               placeholder="Search rule ID or selector (e.g. image-alt, .btn)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-9 w-full rounded-lg border border-[#303741] bg-[#171C23] pl-9 pr-3 text-xs text-[#F3F4F6] placeholder:text-[#6B7280] shadow-xs focus:border-[#38BDF8] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/20 transition-colors font-mono"
+              className="h-9 w-full rounded-lg border border-[#303741] bg-[#171C23] pl-9 pr-3 text-xs text-[#F3F4F6] placeholder:text-[#9CA3AF] shadow-xs focus:border-[#38BDF8] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/20 transition-colors font-mono"
             />
           </div>
 
@@ -173,6 +179,36 @@ export function FindingsPage() {
         />
       )}
 
+      {/* Visual Severity Proportion Bar */}
+      {!findingsLoading && !isError && findings.length > 0 && (() => {
+        const crit = findings.filter((f) => f.impact === "critical").length;
+        const ser = findings.filter((f) => f.impact === "serious").length;
+        const mod = findings.filter((f) => f.impact === "moderate").length;
+        const min = findings.filter((f) => f.impact === "minor").length;
+        const tot = Math.max(findings.length, 1);
+        return (
+          <Card className="p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[var(--text-primary)] uppercase tracking-wider">
+                Severity Proportion ({findings.length} matching findings)
+              </span>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+                <span className="text-[#FB7185]">Critical: {crit}</span>
+                <span className="text-orange-400">Serious: {ser}</span>
+                <span className="text-[#FBBF24]">Moderate: {mod}</span>
+                <span className="text-[var(--accent-primary)]">Minor: {min}</span>
+              </div>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden flex">
+              <div className="h-full bg-[#E11D48]" style={{ width: `${(crit / tot) * 100}%` }} />
+              <div className="h-full bg-[#EA580C]" style={{ width: `${(ser / tot) * 100}%` }} />
+              <div className="h-full bg-[#D97706]" style={{ width: `${(mod / tot) * 100}%` }} />
+              <div className="h-full bg-[var(--accent-primary)]" style={{ width: `${(min / tot) * 100}%` }} />
+            </div>
+          </Card>
+        );
+      })()}
+
       {/* Findings Table */}
       {!findingsLoading && !isError && findings.length > 0 && (
         <Card className="overflow-hidden">
@@ -192,7 +228,7 @@ export function FindingsPage() {
                 {findings.map((finding) => (
                   <tr
                     key={finding.id}
-                    className="hover:bg-[#252C35]/60 transition-colors group cursor-pointer"
+                    className="ag-row-interactive hover:bg-[#252C35]/70 transition-colors group cursor-pointer"
                     onClick={() => handleOpenDetail(finding.id)}
                   >
                     <td className="px-5 py-4">
@@ -263,8 +299,13 @@ export function FindingsPage() {
         finding={selectedFinding || null}
         isOpen={isDetailOpen}
         onClose={() => {
-          setIsDetailOpen(false);
-          setSelectedFindingId(null);
+          setIsDetailClosed(true);
+          setManualFindingId(null);
+          if (searchParams.has("finding_id")) {
+            const next = new URLSearchParams(searchParams);
+            next.delete("finding_id");
+            setSearchParams(next, { replace: true });
+          }
         }}
       />
     </div>

@@ -131,7 +131,7 @@ export function SettingsPage() {
 
       <div className="max-w-4xl space-y-6">
         {/* User Account & Profile Mutation */}
-        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)]">
+        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)] hover:border-[#38BDF8]/30">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -208,13 +208,13 @@ export function SettingsPage() {
               </form>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-graphite)] space-y-1">
+                <div className="p-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-graphite)] hover:border-[#38BDF8]/35 transition-colors space-y-1">
                   <span className="text-[var(--text-secondary)]">Display Name</span>
                   <div className="font-semibold text-[var(--text-primary)]">
                     {user?.display_name || "Not set"}
                   </div>
                 </div>
-                <div className="p-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-graphite)] space-y-1">
+                <div className="p-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-graphite)] hover:border-[#38BDF8]/35 transition-colors space-y-1">
                   <span className="text-[var(--text-secondary)]">Account Email</span>
                   <div className="font-mono text-[var(--text-primary)]">
                     {user?.email || "user@accessguard.ai"}
@@ -233,7 +233,7 @@ export function SettingsPage() {
         </Card>
 
         {/* Change Password Form */}
-        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)]">
+        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)] hover:border-[#38BDF8]/30">
           <CardHeader>
             <div className="flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-[var(--electric-blue)]" />
@@ -316,7 +316,7 @@ export function SettingsPage() {
         </Card>
 
         {/* Crawler Security Policy */}
-        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)]">
+        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)] hover:border-[#38BDF8]/30">
           <CardHeader>
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-emerald-400" />
@@ -352,7 +352,7 @@ export function SettingsPage() {
         </Card>
 
         {/* Engine Observability */}
-        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)]">
+        <Card className="bg-[var(--bg-card)] border-[var(--border-graphite)] hover:border-[#38BDF8]/30">
           <CardHeader>
             <div className="flex items-center gap-2">
               <Database className="h-4 w-4 text-[var(--electric-blue)]" />

@@ -22,7 +22,7 @@ export const ScreenReaderSimulator: React.FC<ScreenReaderSimulatorProps> = ({
   onInspectFinding,
 }) => {
   const [data, setData] = useState<ScreenReaderSimulationResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"reading" | "headings" | "landmarks" | "interactive" | "hints">("reading");
 
@@ -34,15 +34,19 @@ export const ScreenReaderSimulator: React.FC<ScreenReaderSimulatorProps> = ({
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
 
+  const resolvedPageId = selectedPageId || pages[0]?.id || "";
+
   useEffect(() => {
-    if (!selectedPageId) return;
+    if (!resolvedPageId) {
+      return;
+    }
 
     let isMounted = true;
     const fetchSimulation = async () => {
       setLoading(true);
       setError(null);
       try {
-        const res = await getScreenReaderSimulationApi(scanId, selectedPageId);
+        const res = await getScreenReaderSimulationApi(scanId, resolvedPageId);
         if (isMounted) {
           setData(res);
           setActiveIndex(0);
@@ -66,7 +70,7 @@ export const ScreenReaderSimulator: React.FC<ScreenReaderSimulatorProps> = ({
       isMounted = false;
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [scanId, selectedPageId]);
+  }, [scanId, resolvedPageId]);
 
   // Handle auto-playback loop
   useEffect(() => {

@@ -9,6 +9,7 @@ import {
   refreshVerificationApi,
   VerificationCheckResponse,
 } from "../../api/projects";
+import { extractApiErrorMessage } from "../../api/client";
 
 export interface DomainVerificationModalProps {
   project: Project | null;
@@ -55,22 +56,12 @@ export function DomainVerificationModal({
         });
       }
     } catch (err: unknown) {
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        setActionError(err.response.data.detail);
-      } else {
-        setActionError("Verification check failed. Please ensure the DNS TXT record is propagated.");
-      }
+      setActionError(
+        extractApiErrorMessage(
+          err,
+          "Verification check failed. Please ensure the DNS TXT record is propagated."
+        )
+      );
     } finally {
       setIsChecking(false);
     }
@@ -88,22 +79,9 @@ export function DomainVerificationModal({
       });
       setCheckResult(null);
     } catch (err: unknown) {
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        setActionError(err.response.data.detail);
-      } else {
-        setActionError("Failed to refresh verification token.");
-      }
+      setActionError(
+        extractApiErrorMessage(err, "Failed to refresh verification token.")
+      );
     } finally {
       setIsRefreshing(false);
     }

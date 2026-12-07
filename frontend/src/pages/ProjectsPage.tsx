@@ -147,15 +147,15 @@ export function ProjectsPage() {
             return (
               <Card
                 key={project.id}
-                className="hover:border-[#38BDF8]/40 transition-all flex flex-col justify-between group"
+                className="ag-card-interactive flex flex-col justify-between group"
               >
                 <CardContent className="p-6 space-y-4">
                   {/* Top row: Name & Badge */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-semibold text-base text-[#F3F4F6] truncate group-hover:text-[#38BDF8] transition-colors">
+                      <h2 className="font-semibold text-base text-[#F3F4F6] truncate group-hover:text-[#38BDF8] transition-colors">
                         {project.name}
-                      </h3>
+                      </h2>
                       <div className="flex items-center gap-1.5 mt-1 text-xs text-[#9CA3AF] font-mono">
                         <Globe className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
                         <span className="truncate">{project.base_domain}</span>
@@ -178,7 +178,7 @@ export function ProjectsPage() {
                   <div className="pt-2 border-t border-[#303741] space-y-2 text-xs text-[#9CA3AF]">
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-[#6B7280]" />
+                        <Calendar className="h-3.5 w-3.5 text-[#9CA3AF]" />
                         <span>Created:</span>
                       </span>
                       <span className="text-[#F3F4F6] font-mono">
@@ -201,7 +201,7 @@ export function ProjectsPage() {
 
                   {/* Actions Row */}
                   <div className="pt-4 border-t border-[#303741] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <Button
                         size="sm"
                         variant={isVerified ? "outline" : "default"}
@@ -221,7 +221,7 @@ export function ProjectsPage() {
                         )}
                       </Button>
 
-                      <Link to="/app/scans">
+                      <Link to={`/app/scans?project_id=${project.id}`}>
                         <Button size="sm" variant="outline" className="text-xs gap-1.5">
                           <Activity className="h-3.5 w-3.5 text-[#38BDF8]" />
                           <span>Scans</span>
@@ -261,7 +261,7 @@ export function ProjectsPage() {
                     <button
                       type="button"
                       onClick={() => handleDelete(project.id, project.name)}
-                      className="p-2 rounded-lg text-[#6B7280] hover:text-[#FB7185] hover:bg-rose-500/10 transition-colors"
+                      className="p-2 rounded-lg text-[#9CA3AF] hover:text-[#FB7185] hover:bg-rose-500/10 transition-colors shrink-0"
                       title="Delete project"
                       aria-label={`Delete project ${project.name}`}
                     >

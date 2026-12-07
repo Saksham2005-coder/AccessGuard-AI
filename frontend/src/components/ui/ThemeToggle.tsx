@@ -8,14 +8,20 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     <button
       type="button"
       onClick={toggleTheme}
-      className={`inline-flex items-center justify-center p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] border border-[var(--border-graphite)] transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--electric-blue)] ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] border border-[var(--border-graphite)] transition-all focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)] ${className}`}
       aria-label={`Current theme is ${theme}. Click to switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode.`}
-      title={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
+      title={`Switch to ${resolvedTheme === "dark" ? "Warm Stone Light" : "Obsidian Dark"} theme`}
     >
       {resolvedTheme === "dark" ? (
-        <Sun className="h-4 w-4 text-amber-400" />
+        <>
+          <Sun className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden xl:inline">Light</span>
+        </>
       ) : (
-        <Moon className="h-4 w-4 text-blue-500" />
+        <>
+          <Moon className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+          <span className="hidden xl:inline">Dark</span>
+        </>
       )}
     </button>
   );

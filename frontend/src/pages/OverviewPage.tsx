@@ -15,8 +15,11 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  AreaChart,
+  Area,
   BarChart,
   Bar,
+  CartesianGrid,
   XAxis,
   YAxis,
   Tooltip,
@@ -34,22 +37,39 @@ import { listRemediationsApi } from "../api/remediations";
 
 interface CustomTooltipProps {
   active?: boolean;
+  label?: string;
   payload?: Array<{
+    name?: string;
     value: number;
-    payload: { name: string; count: number; color: string };
+    payload: { name?: string; count?: number; color?: string; label?: string };
   }>;
 }
 
-function DarkChartTooltip({ active, payload }: CustomTooltipProps) {
+function EditorialChartTooltip({ active, payload, label }: CustomTooltipProps) {
   if (active && payload && payload.length) {
-    const data = payload[0].payload;
+    const first = payload[0];
     return (
-      <div className="rounded-lg border border-[#303741] bg-[#1D2229] p-2.5 shadow-xl text-xs text-[#F3F4F6]">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: data.color }} />
-          <span className="font-semibold">{data.name}:</span>
-          <span className="text-[#38BDF8] font-mono">{data.count}</span>
-        </div>
+      <div className="rounded-xl border border-[var(--border-graphite)] bg-[var(--bg-card)] px-3 py-2 shadow-xl text-xs text-[var(--text-primary)]">
+        {label && <div className="font-semibold mb-1 text-[var(--text-primary)]">{label}</div>}
+        {payload.map((entry, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: entry.payload?.color || "var(--accent-primary)" }}
+              />
+              <span className="text-[var(--text-secondary)]">
+                {entry.name && entry.name !== "count" ? entry.name : entry.payload?.name}:
+              </span>
+            </div>
+            <span className="text-[var(--accent-primary)] font-mono font-bold tabular-nums">
+              {entry.value}
+            </span>
+          </div>
+        ))}
+        {!label && first?.payload?.name && !first.name && (
+          <span className="font-semibold">{first.payload.name}</span>
+        )}
       </div>
     );
   }
@@ -72,7 +92,7 @@ export function OverviewPage() {
     queryFn: () => listFindingsApi(),
   });
 
-  const findings = findingsData?.items || [];
+  const findings = useMemo(() => findingsData?.items || [], [findingsData?.items]);
 
   // Query Scans for the active project
   const { data: scansData, isLoading: scansLoading } = useQuery({
@@ -81,7 +101,7 @@ export function OverviewPage() {
     enabled: Boolean(activeProject?.id),
   });
 
-  const scans = scansData?.items || [];
+  const scans = useMemo(() => scansData?.items || [], [scansData?.items]);
 
   // Query Remediations
   const { data: remediations = [], isLoading: remediationsLoading } = useQuery({
@@ -101,11 +121,47 @@ export function OverviewPage() {
 
   // Chart Data: Findings Severity Distribution
   const severityData = useMemo(() => [
-    { name: "Critical", count: criticalCount, color: "#FB7185" },
-    { name: "Serious", count: seriousCount, color: "#FB923C" },
-    { name: "Moderate", count: moderateCount, color: "#FBBF24" },
-    { name: "Minor", count: minorCount, color: "#38BDF8" },
+    { name: "Critical", count: criticalCount, color: "#E11D48" },
+    { name: "Serious", count: seriousCount, color: "#EA580C" },
+    { name: "Moderate", count: moderateCount, color: "#D97706" },
+    { name: "Minor", count: minorCount, color: "#10B981" },
   ], [criticalCount, seriousCount, moderateCount, minorCount]);
+
+  // Chart Data: Recent Scans Trend (Violations & Pages over time)
+  const scanTrendData = useMemo(() => {
+    return scans
+      .slice(0, 8)
+      .reverse()
+      .map((s, idx) => ({
+        name: `Scan #${idx + 1}`,
+        violations: s.total_violations ?? 0,
+        pages: s.pages_succeeded ?? 0,
+        color: "#10B981",
+      }));
+  }, [scans]);
+
+  // Top Failing WCAG / axe Rules
+  const topRules = useMemo(() => {
+    const map = new Map<string, number>();
+    findings.forEach((f) => {
+      map.set(f.axe_rule_id, (map.get(f.axe_rule_id) || 0) + 1);
+    });
+    const maxVal = Math.max(1, ...Array.from(map.values()));
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([rule, count]) => ({
+        rule,
+        count,
+        pct: Math.round((count / maxVal) * 100),
+      }));
+  }, [findings]);
+
+  // Weighted Health Score
+  const weightedPenalty = criticalCount * 15 + seriousCount * 8 + moderateCount * 3 + minorCount;
+  const computedHealthScore = scans.some((s) => s.status === "completed")
+    ? Math.max(0, 100 - weightedPenalty)
+    : null;
 
   const isLoading = projectsLoading || findingsLoading || scansLoading;
 
@@ -134,7 +190,7 @@ export function OverviewPage() {
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Projects Card */}
-        <Card className="hover:border-[#38BDF8]/30 transition-all">
+        <Card className="ag-card-interactive animate-fade-up group">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold text-[#9CA3AF] uppercase tracking-wider">
               Monitored Projects
@@ -161,7 +217,7 @@ export function OverviewPage() {
         </Card>
 
         {/* Scans Completed Card */}
-        <Card className="hover:border-[#38BDF8]/30 transition-all">
+        <Card className="ag-card-interactive animate-fade-up group">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold text-[#9CA3AF] uppercase tracking-wider">
               Audits Executed
@@ -188,7 +244,7 @@ export function OverviewPage() {
         </Card>
 
         {/* Critical / Serious Findings Card */}
-        <Card className="hover:border-rose-500/30 transition-all">
+        <Card className="ag-card-interactive animate-fade-up ag-delay-2 group hover:border-rose-500/45">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold text-[#9CA3AF] uppercase tracking-wider">
               Open Findings
@@ -216,7 +272,7 @@ export function OverviewPage() {
         </Card>
 
         {/* Remediations Validated Card */}
-        <Card className="hover:border-[#38BDF8]/30 transition-all">
+        <Card className="ag-card-interactive animate-fade-up group">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold text-[#9CA3AF] uppercase tracking-wider">
               Snapshot Validated
@@ -255,36 +311,37 @@ export function OverviewPage() {
                   Automated axe-core accessibility violations classified by WCAG impact level.
                 </CardDescription>
               </div>
-              <Badge variant="outline">axe-core 4.14.0</Badge>
+              <Badge variant="outline" className="whitespace-nowrap shrink-0">axe-core 4.14.0</Badge>
             </div>
           </CardHeader>
           <CardContent>
             {findings.length === 0 ? (
               <div className="h-56 flex flex-col items-center justify-center text-center text-[#9CA3AF]">
-                <ShieldAlert className="h-10 w-10 text-[#6B7280] mb-2 stroke-[1.5]" />
+                <ShieldAlert className="h-10 w-10 text-[#9CA3AF] mb-2 stroke-[1.5]" />
                 <p className="text-sm font-medium">No accessibility violations detected</p>
-                <p className="text-xs text-[#6B7280] mt-1">Audit scans will populate this breakdown</p>
+                <p className="text-xs text-[#9CA3AF] mt-1">Audit scans will populate this breakdown</p>
               </div>
             ) : (
               <div className="h-60 w-full pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={severityData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-graphite)" opacity={0.45} vertical={false} />
                     <XAxis
                       dataKey="name"
-                      stroke="#6B7280"
+                      stroke="var(--text-secondary)"
                       fontSize={12}
                       tickLine={false}
-                      axisLine={{ stroke: "#303741" }}
+                      axisLine={{ stroke: "var(--border-graphite)" }}
                     />
                     <YAxis
-                      stroke="#6B7280"
+                      stroke="var(--text-secondary)"
                       fontSize={12}
                       tickLine={false}
-                      axisLine={{ stroke: "#303741" }}
+                      axisLine={{ stroke: "var(--border-graphite)" }}
                       allowDecimals={false}
                     />
-                    <Tooltip content={<DarkChartTooltip />} cursor={{ fill: "rgba(56, 189, 248, 0.05)" }} />
-                    <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                    <Tooltip content={<EditorialChartTooltip />} cursor={{ fill: "var(--accent-soft)" }} />
+                    <Bar dataKey="count" radius={[6, 6, 0, 0]} isAnimationActive={false}>
                       {severityData.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={entry.color} />
                       ))}
@@ -338,6 +395,129 @@ export function OverviewPage() {
         </Card>
       </div>
 
+      {/* Multi-Scan Trend AreaChart + Compliance Gauge & Top Rules */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <CardTitle>Violation & Crawl Trend Across Recent Scans</CardTitle>
+                <CardDescription>
+                  Historical trajectory of detected barriers alongside pages audited per run.
+                </CardDescription>
+              </div>
+              <Badge variant="outline" className="whitespace-nowrap shrink-0">
+                {scans.length} scan{scans.length === 1 ? "" : "s"}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {scanTrendData.length === 0 ? (
+              <div className="h-52 flex flex-col items-center justify-center text-center text-[var(--text-secondary)]">
+                <Activity className="h-8 w-8 mb-2 opacity-60" />
+                <p className="text-sm font-medium">Run a scan to plot multi-run trend telemetry</p>
+              </div>
+            ) : (
+              <div className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={scanTrendData} margin={{ top: 10, right: 12, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-graphite)" opacity={0.45} />
+                    <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} />
+                    <YAxis stroke="var(--text-secondary)" fontSize={11} allowDecimals={false} />
+                    <Tooltip content={<EditorialChartTooltip />} />
+                    <Area
+                      type="monotone"
+                      dataKey="violations"
+                      name="Violations"
+                      stroke="#E11D48"
+                      fill="#E11D48"
+                      fillOpacity={0.16}
+                      strokeWidth={2}
+                      isAnimationActive={false}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="pages"
+                      name="Pages Audited"
+                      stroke="#10B981"
+                      fill="#10B981"
+                      fillOpacity={0.2}
+                      strokeWidth={2}
+                      isAnimationActive={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>Compliance Posture & Top Rules</CardTitle>
+              <span className="text-sm font-mono font-bold text-[var(--accent-primary)]">
+                {computedHealthScore !== null ? `${computedHealthScore}/100` : "N/A"}
+              </span>
+            </div>
+            <CardDescription>Most frequent axe-core barrier triggers</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {computedHealthScore !== null && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px] font-medium">
+                  <span className="text-[var(--text-secondary)]">Overall Score Gauge</span>
+                  <span className="text-[var(--text-primary)] font-mono tabular-nums">
+                    {computedHealthScore}%
+                  </span>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${computedHealthScore}%`,
+                      backgroundColor:
+                        computedHealthScore >= 80
+                          ? "#10B981"
+                          : computedHealthScore >= 50
+                          ? "#D97706"
+                          : "#E11D48",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {topRules.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                Top failing WCAG rule frequencies will appear after scan execution.
+              </div>
+            ) : (
+              <div className="space-y-2.5 pt-1">
+                {topRules.map((item) => (
+                  <div key={item.rule} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono text-[var(--text-primary)] truncate">
+                        {item.rule}
+                      </span>
+                      <span className="font-mono font-semibold text-[var(--accent-primary)] tabular-nums">
+                        {item.count}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[var(--accent-primary)]"
+                        style={{ width: `${item.pct}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
       {/* Recent Scans Activity Section */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
@@ -364,16 +544,16 @@ export function OverviewPage() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[#303741] text-[#9CA3AF] uppercase font-semibold">
-                    <th className="pb-3 font-semibold">Target URL</th>
-                    <th className="pb-3 font-semibold">Status</th>
-                    <th className="pb-3 font-semibold">Pages</th>
-                    <th className="pb-3 font-semibold">Violations</th>
+                    <th className="pb-3 pr-4 font-semibold">Target URL</th>
+                    <th className="pb-3 pr-4 font-semibold">Status</th>
+                    <th className="pb-3 pr-4 font-semibold">Pages</th>
+                    <th className="pb-3 pr-4 font-semibold">Violations</th>
                     <th className="pb-3 font-semibold">Date</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#303741]">
                   {scans.slice(0, 5).map((scan) => (
-                    <tr key={scan.id} className="hover:bg-[#252C35]/40 transition-colors">
+                    <tr key={scan.id} className="ag-row-interactive hover:bg-[#252C35]/60 transition-colors">
                       <td className="py-3 font-mono text-[#F3F4F6] font-medium max-w-xs truncate">
                         {scan.target_url}
                       </td>
@@ -414,9 +594,9 @@ export function OverviewPage() {
         <div className="flex items-start gap-3">
           <Shield className="h-5 w-5 text-[#38BDF8] shrink-0 mt-0.5" />
           <div>
-            <h4 className="text-xs font-semibold text-[#F3F4F6] uppercase tracking-wider">
+            <h2 className="text-xs font-semibold text-[#F3F4F6] uppercase tracking-wider">
               Observability Scope Notice
-            </h4>
+            </h2>
             <p className="text-xs text-[#9CA3AF] mt-1 leading-relaxed">
               Automated scans report automated accessibility findings detected via axe-core. Automated scans do not certify complete WCAG compliance. Assistive technology testing, manual keyboard navigation, and expert design reviews remain essential for complete conformance.
             </p>

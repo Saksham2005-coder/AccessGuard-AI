@@ -5,8 +5,10 @@ import { z } from "zod";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, Lock, Mail, Shield } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
+import { extractApiErrorMessage } from "../api/client";
 import { Button } from "../components/ui/Button";
 import { Card, CardContent } from "../components/ui/Card";
+import { ThemeToggle } from "../components/ui/ThemeToggle";
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -40,31 +42,31 @@ export function LoginPage() {
       const from = (location.state as { from?: { pathname?: string } })?.from?.pathname || "/app/overview";
       navigate(from, { replace: true });
     } catch (err: unknown) {
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        setFormError(err.response.data.detail);
-      } else {
-        setFormError("Invalid email or password. Please try again.");
-      }
+      setFormError(
+        extractApiErrorMessage(err, "Invalid email or password. Please try again.")
+      );
     }
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-[#111315] px-4 py-12 text-[#F3F4F6] selection:bg-[#38BDF8]/20 selection:text-[#F3F4F6]">
-      <div className="w-full max-w-md">
+    <main className="relative overflow-x-clip min-h-screen flex items-center justify-center bg-[#111315] px-4 py-12 text-[#F3F4F6] selection:bg-[var(--accent-soft)] selection:text-[var(--text-primary)]">
+      <div className="fixed top-4 right-4 z-20 flex items-center gap-2">
+        <Link
+          to="/"
+          className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-card)] border border-[var(--border-graphite)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+        >
+          Home
+        </Link>
+        <ThemeToggle />
+      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 h-80 w-full max-w-xl bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.12)_0%,transparent_70%)] blur-2xl"
+      />
+      <div className="relative z-10 w-full max-w-md animate-fade-up">
         {/* Brand Header */}
         <div className="flex flex-col items-center mb-8 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#38BDF8]/15 border border-[#38BDF8]/30 text-[#38BDF8] shadow-lg shadow-[#38BDF8]/10 mb-3.5">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#38BDF8]/15 border border-[#38BDF8]/30 text-[#38BDF8] shadow-[0_8px_24px_-6px_rgba(56,189,248,0.35)] transition-transform duration-300 hover:scale-105 mb-3.5">
             <Shield className="h-6 w-6" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-[#F3F4F6]">
@@ -75,7 +77,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <Card className="shadow-2xl border-[#303741] bg-[#1D2229]">
+        <Card className="shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] border-[#303741] hover:border-[#38BDF8]/30 bg-[#1D2229]">
           <CardContent className="pt-6">
             {formError && (
               <div

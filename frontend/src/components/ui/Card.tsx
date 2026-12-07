@@ -7,8 +7,9 @@ export const Card = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
+    style={{ boxShadow: "var(--card-shadow)" }}
     className={cn(
-      "rounded-xl border border-[#303741] bg-[#1D2229] text-[#F3F4F6] shadow-sm transition-all",
+      "rounded-xl border border-[var(--border-graphite)] bg-[var(--bg-card)] text-[var(--text-primary)] transition-all duration-200 ease-out",
       className
     )}
     {...props}
@@ -32,7 +33,7 @@ export const CardTitle = React.forwardRef<
   HTMLHeadingElement,
   React.HTMLAttributes<HTMLHeadingElement>
 >(({ className, ...props }, ref) => (
-  <h3
+  <h2
     ref={ref}
     className={cn(
       "text-base sm:text-lg font-semibold leading-none tracking-tight text-[#F3F4F6]",

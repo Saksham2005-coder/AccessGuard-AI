@@ -16,6 +16,7 @@ import { Dialog } from "../ui/Dialog";
 import { Button } from "../ui/Button";
 import { Badge } from "../ui/Badge";
 import { cancelScanApi, getScanApi, Scan } from "../../api/scans";
+import { extractApiErrorMessage } from "../../api/client";
 import {
   HeatmapResponse,
   ScanPageSummary,
@@ -92,7 +93,7 @@ export function ScanDetailModal({
     };
   }, [isOpen, scanId, scan?.status, onScanUpdated]);
 
-  // Load pages for heatmap when scanId changes or tab switches to heatmap
+  // Load pages when scanId changes, scan finishes, or switching to page-scoped tabs
   useEffect(() => {
     if (!isOpen || !scanId) return;
 
@@ -103,12 +104,14 @@ export function ScanDetailModal({
         const pageList = await listScanPagesApi(scanId);
         if (isMounted) {
           setPages(pageList);
-          if (pageList.length > 0 && !selectedPageId) {
+          if (pageList.length > 0 && (!selectedPageId || !pageList.some((p) => p.id === selectedPageId))) {
             setSelectedPageId(pageList[0].id);
           }
         }
       } catch (err) {
-        console.error("Failed to load scan pages for heatmap", err);
+        if (isMounted) {
+          console.error("Failed to load scan pages for heatmap", err);
+        }
       }
     };
 
@@ -117,7 +120,7 @@ export function ScanDetailModal({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, scanId, selectedPageId]);
+  }, [isOpen, scanId, selectedPageId, scan?.status, activeTab]);
 
   // Load page heatmap when selectedPageId changes
   useEffect(() => {
@@ -181,22 +184,7 @@ export function ScanDetailModal({
       setScan(updated);
       onScanUpdated?.(updated);
     } catch (err: unknown) {
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        setActionError(err.response.data.detail);
-      } else {
-        setActionError("Failed to cancel scan execution.");
-      }
+      setActionError(extractApiErrorMessage(err, "Failed to cancel scan execution."));
     } finally {
       setIsCancelling(false);
     }

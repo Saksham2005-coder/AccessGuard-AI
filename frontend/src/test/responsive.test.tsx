@@ -192,4 +192,76 @@ describe('ResponsiveMatrixModal', () => {
       expect(screen.getByText('Failed to connect to scan worker')).toBeDefined();
     });
   });
+
+  it('normalizes real backend payload with viewports_detected and total_violations without crashing', async () => {
+    const backendShape = {
+      scan_id: 'scan-real',
+      target_url: 'http://127.0.0.1:8765/',
+      viewport_runs: [
+        {
+          id: 'vp-1',
+          viewport_name: 'desktop',
+          width: 1440,
+          height: 900,
+          status: 'completed',
+          total_violations: 3,
+          critical_count: 1,
+          serious_count: 1,
+          moderate_count: 1,
+          minor_count: 0,
+          unique_violations_count: 0,
+        },
+        {
+          id: 'vp-2',
+          viewport_name: 'mobile',
+          width: 390,
+          height: 844,
+          status: 'completed',
+          total_violations: 5,
+          critical_count: 1,
+          serious_count: 2,
+          moderate_count: 2,
+          minor_count: 0,
+          unique_violations_count: 2,
+        },
+      ],
+      shared_findings: [
+        {
+          rule_id: 'image-alt',
+          impact: 'critical',
+          selector: 'img',
+          description: 'Images must have alt text',
+          viewports_detected: ['desktop', 'mobile'],
+          is_shared_across_all: true,
+        },
+      ],
+      viewport_specific_findings: [
+        {
+          rule_id: 'target-size',
+          impact: 'serious',
+          selector: 'button.nav',
+          description: 'Touch target too small',
+          viewports_detected: ['mobile'],
+          is_shared_across_all: false,
+        },
+      ],
+      tested_at: '2026-12-02T12:00:00Z',
+    } as unknown as responsiveApi.ResponsiveMatrixReport;
+
+    vi.spyOn(responsiveApi, 'getResponsiveMatrix').mockResolvedValue(backendShape);
+
+    render(
+      <ResponsiveMatrixModal
+        isOpen={true}
+        onClose={vi.fn()}
+        scanId="scan-real"
+        targetUrl="http://127.0.0.1:8765/"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('image-alt')).toBeDefined();
+      expect(screen.getByText('target-size')).toBeDefined();
+    });
+  });
 });

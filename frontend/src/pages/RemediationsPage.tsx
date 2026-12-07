@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -30,6 +31,8 @@ import {
 import { LiveComparisonModal } from "../components/remediations/LiveComparisonModal";
 
 export function RemediationsPage() {
+  const [searchParams] = useSearchParams();
+  const findingIdFilter = searchParams.get("finding_id") || undefined;
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [selectedRemediation, setSelectedRemediation] = useState<Remediation | null>(null);
@@ -42,10 +45,11 @@ export function RemediationsPage() {
     isLoading,
     isError,
   } = useQuery({
-    queryKey: ["remediations", statusFilter],
+    queryKey: ["remediations", statusFilter, findingIdFilter],
     queryFn: () =>
       listRemediationsApi({
         status_filter: statusFilter || undefined,
+        finding_id: findingIdFilter,
       }),
   });
 
@@ -163,7 +167,7 @@ export function RemediationsPage() {
             aria-label="Filter remediations by status"
           >
             <option value="" className="bg-[#1D2229]">All Proposals</option>
-            <option value="proposed" className="bg-[#1D2229]">Proposed (Pending Review)</option>
+            <option value="pending" className="bg-[#1D2229]">Pending Review</option>
             <option value="approved" className="bg-[#1D2229]">Approved</option>
             <option value="validated" className="bg-[#1D2229]">Snapshot Validated</option>
             <option value="validation_failed" className="bg-[#1D2229]">Validation Failed</option>
@@ -173,19 +177,60 @@ export function RemediationsPage() {
       </div>
 
       {/* Observability Boundary Banner */}
-      <div className="rounded-xl border border-[#303741] bg-[#171A1F] p-4 text-xs">
+      <div className="rounded-xl border border-[var(--border-graphite)] bg-[var(--bg-sidebar)] p-4 text-xs">
         <div className="flex items-start gap-3">
-          <Shield className="h-5 w-5 text-[#38BDF8] shrink-0 mt-0.5" />
+          <Shield className="h-5 w-5 text-[var(--accent-primary)] shrink-0 mt-0.5" />
           <div>
-            <span className="font-semibold text-[#F3F4F6] uppercase tracking-wider text-[11px]">
+            <span className="font-semibold text-[var(--text-primary)] uppercase tracking-wider text-[11px]">
               Human-in-the-Loop Safe Patch Policy
             </span>
-            <p className="text-[#9CA3AF] mt-0.5 leading-relaxed">
+            <p className="text-[var(--text-secondary)] mt-0.5 leading-relaxed">
               AI remediations are immutable suggestions requiring engineer review. Once approved, the patch is reconstructed and re-tested in an isolated headless Chromium sandbox with network egress aborted before code incorporation.
             </p>
           </div>
         </div>
       </div>
+
+      {/* Pipeline Graphical Breakdown */}
+      {!isLoading && !isError && remediations.length > 0 && (() => {
+        const proposedCnt = remediations.filter((x) =>
+          ["pending", "pending_approval", "pending_review", "proposed"].includes(x.status)
+        ).length;
+        const approvedCnt = remediations.filter((x) => x.status === "approved").length;
+        const validatedCnt = remediations.filter((x) => x.status === "validated").length;
+        const total = Math.max(remediations.length, 1);
+        return (
+          <Card className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[var(--text-primary)] uppercase tracking-wider">
+                Remediation Verification Pipeline ({remediations.length})
+              </span>
+              <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono">
+                <span className="text-[var(--accent-secondary)] font-medium">Pending: {proposedCnt}</span>
+                <span className="text-[var(--accent-primary)] font-medium">Approved: {approvedCnt}</span>
+                <span className="text-[var(--accent-primary)] font-semibold">Validated: {validatedCnt}</span>
+              </div>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden flex">
+              <div
+                className="h-full bg-amber-500 transition-all"
+                style={{ width: `${(proposedCnt / total) * 100}%` }}
+                title={`Pending: ${proposedCnt}`}
+              />
+              <div
+                className="h-full bg-[var(--accent-primary)] transition-all"
+                style={{ width: `${(approvedCnt / total) * 100}%` }}
+                title={`Approved: ${approvedCnt}`}
+              />
+              <div
+                className="h-full bg-emerald-500 transition-all"
+                style={{ width: `${(validatedCnt / total) * 100}%` }}
+                title={`Validated: ${validatedCnt}`}
+              />
+            </div>
+          </Card>
+        );
+      })()}
 
       {/* Loading Skeletons */}
       {isLoading && (
@@ -216,14 +261,18 @@ export function RemediationsPage() {
       {!isLoading && !isError && remediations.length > 0 && (
         <div className="space-y-6">
           {remediations.map((r) => {
-            const isPending = r.status === "pending_approval";
+            const isPending =
+              r.status === "pending" ||
+              r.status === "pending_approval" ||
+              r.status === "pending_review" ||
+              r.status === "proposed";
             const isApproved = r.status === "approved";
             const latestValidation = r.validation_results?.[r.validation_results.length - 1];
 
             return (
               <Card
                 key={r.id}
-                className="hover:border-[#38BDF8]/40 transition-all overflow-hidden"
+                className="ag-card-interactive overflow-hidden"
               >
                 <CardContent className="p-6 space-y-5">
                   {/* Top Bar: Root Cause & Status */}
@@ -238,9 +287,9 @@ export function RemediationsPage() {
                           Format: {r.patch_format}
                         </span>
                       </div>
-                      <h3 className="text-base font-semibold text-[#F3F4F6] leading-snug">
+                      <h2 className="text-base font-semibold text-[#F3F4F6] leading-snug">
                         {r.root_cause}
-                      </h3>
+                      </h2>
                       <p className="text-xs text-[#9CA3AF] leading-relaxed">
                         {r.recommendation}
                       </p>
@@ -263,7 +312,7 @@ export function RemediationsPage() {
                         <Code className="h-3.5 w-3.5 text-[#38BDF8]" />
                         <span className="text-[#F3F4F6]">DOM Patch Comparison</span>
                       </div>
-                      <span className="text-[11px] font-mono text-[#6B7280]">
+                      <span className="text-[11px] font-mono text-[#9CA3AF]">
                         Model: {r.model_provider || "AI"} ({r.model_name || "llm"})
                       </span>
                     </div>
@@ -308,9 +357,9 @@ export function RemediationsPage() {
                     >
                       <div className="flex items-center gap-2">
                         {latestValidation.passed ? (
-                          <FileCheck2 className="h-4 w-4 text-[#34D399] shrink-0" />
+                          <FileCheck2 className="h-4 w-4 text-[#34D399]" />
                         ) : (
-                          <AlertTriangle className="h-4 w-4 text-[#FB7185] shrink-0" />
+                          <AlertTriangle className="h-4 w-4 text-[#FB7185]" />
                         )}
                         <span>
                           Isolated snapshot test:{" "}
@@ -348,12 +397,12 @@ export function RemediationsPage() {
                   )}
 
                   {/* Actions Bar */}
-                  <div className="pt-3 border-t border-[#303741] flex items-center justify-between gap-3">
-                    <div className="text-[11px] text-[#6B7280]">
+                  <div className="pt-3 border-t border-[#303741] flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-[11px] text-[#9CA3AF]">
                       Proposal ID: <span className="font-mono">{r.id.slice(0, 8)}...</span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {/* Compare button */}
                       <Button
                         size="sm"

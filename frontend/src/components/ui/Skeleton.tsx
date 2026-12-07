@@ -7,7 +7,10 @@ export function Skeleton({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("animate-pulse rounded-lg bg-[#252C35]/80", className)}
+      className={cn(
+        "rounded-lg bg-gradient-to-r from-[var(--bg-card)] via-[var(--bg-elevated)] to-[var(--bg-card)] animate-shimmer",
+        className
+      )}
       aria-hidden="true"
       {...props}
     />

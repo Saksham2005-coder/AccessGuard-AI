@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { Dialog } from "../ui/Dialog";
 import { Button } from "../ui/Button";
 import { Project } from "../../api/projects";
 import { createScanApi, Scan } from "../../api/scans";
+import { extractApiErrorMessage } from "../../api/client";
 
 const scanSchema = z.object({
   project_id: z.string().min(1, "Please select a project"),
@@ -49,7 +50,8 @@ export function CreateScanModal({
   const initialProject = projects.find((p) => p.id === defaultProjectId);
   const initialUrl = initialProject ? `https://${initialProject.base_domain}` : "";
 
-  const [selectedProjectId, setSelectedProjectId] = useState(defaultProjectId);
+  const [manualProjectId, setManualProjectId] = useState<string>("");
+  const selectedProjectId = manualProjectId || preselectedProjectId || projects[0]?.id || "";
 
   const {
     register,
@@ -72,9 +74,19 @@ export function CreateScanModal({
     selectedProject?.is_verified ||
     selectedProject?.latest_verification?.status === "verified";
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const nextProjectId = manualProjectId || preselectedProjectId || projects[0]?.id || "";
+    setValue("project_id", nextProjectId);
+    const nextProject = projects.find((p) => p.id === nextProjectId);
+    if (nextProject) {
+      setValue("target_url", `https://${nextProject.base_domain}`);
+    }
+  }, [isOpen, manualProjectId, preselectedProjectId, projects, setValue]);
+
   const handleProjectChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const projId = e.target.value;
-    setSelectedProjectId(projId);
+    setManualProjectId(projId);
     setValue("project_id", projId);
     const p = projects.find((proj) => proj.id === projId);
     if (p) {
@@ -83,6 +95,7 @@ export function CreateScanModal({
   };
 
   const handleClose = () => {
+    setManualProjectId("");
     reset();
     setServerError(null);
     onClose();
@@ -100,22 +113,12 @@ export function CreateScanModal({
       onScanCreated(scan);
       handleClose();
     } catch (err: unknown) {
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        setServerError(err.response.data.detail);
-      } else {
-        setServerError("Failed to launch scan. Please verify target domain ownership.");
-      }
+      setServerError(
+        extractApiErrorMessage(
+          err,
+          "Failed to launch scan. Please verify target domain ownership."
+        )
+      );
     }
   };
 

@@ -36,11 +36,10 @@ export const KeyboardNavigator: React.FC<KeyboardNavigatorProps> = ({
   selectedPageId,
   onSelectPage,
 }) => {
-  const [currentPageId, setCurrentPageId] = useState<string>(
-    selectedPageId || (pages.length > 0 ? pages[0].id : '')
-  );
+  const [manualPageId, setManualPageId] = useState<string>('');
+  const currentPageId = manualPageId || selectedPageId || (pages.length > 0 ? pages[0].id : '');
   const [report, setReport] = useState<KeyboardNavigationReport | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,18 +80,22 @@ export const KeyboardNavigator: React.FC<KeyboardNavigatorProps> = ({
   );
 
   useEffect(() => {
-    if (!currentPageId) return;
+    if (!currentPageId) {
+      return;
+    }
     let isMounted = true;
 
-    getKeyboardTestApi(scanId, currentPageId)
-      .then((data) => {
+    const loadReport = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await getKeyboardTestApi(scanId, currentPageId);
         if (isMounted) {
           setReport(data);
           setCurrentStepIndex(0);
           setIsPlaying(false);
         }
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (isMounted) {
           const errMsg =
             err instanceof Error
@@ -100,12 +103,14 @@ export const KeyboardNavigator: React.FC<KeyboardNavigatorProps> = ({
               : 'Failed to load keyboard navigation report';
           setError(errMsg);
         }
-      })
-      .finally(() => {
+      } finally {
         if (isMounted) {
           setLoading(false);
         }
-      });
+      }
+    };
+
+    loadReport();
 
     return () => {
       isMounted = false;
@@ -113,7 +118,7 @@ export const KeyboardNavigator: React.FC<KeyboardNavigatorProps> = ({
   }, [scanId, currentPageId]);
 
   const handlePageChange = (pageId: string) => {
-    setCurrentPageId(pageId);
+    setManualPageId(pageId);
     if (onSelectPage) onSelectPage(pageId);
   };
 

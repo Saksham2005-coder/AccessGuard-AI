@@ -15,6 +15,7 @@ import {
   HeatmapResponse,
   ScanPageSummary,
 } from "../../api/heatmap";
+import { useAuthorizedImage } from "../../hooks/useAuthorizedImage";
 
 export interface VisualHeatmapViewerProps {
   heatmapData: HeatmapResponse | null;
@@ -40,6 +41,7 @@ export function VisualHeatmapViewer({
   const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const authorizedScreenshotUrl = useAuthorizedImage(heatmapData?.screenshot_url);
 
   // Filter markers based on severity
   const markers = heatmapData?.markers;
@@ -258,7 +260,7 @@ export function VisualHeatmapViewer({
           {/* Main Screenshot & Overlay Area */}
           <div className="lg:col-span-3 space-y-3">
             <div className="relative rounded-xl border border-[#303741] bg-[#111315] overflow-auto max-h-[700px] shadow-inner">
-              {heatmapData.screenshot_url ? (
+              {authorizedScreenshotUrl ? (
                 <div
                   className="relative mx-auto"
                   style={{
@@ -268,7 +270,7 @@ export function VisualHeatmapViewer({
                 >
                   {/* Base Screenshot */}
                   <img
-                    src={heatmapData.screenshot_url}
+                    src={authorizedScreenshotUrl}
                     alt={`Audit screenshot for ${heatmapData.url}`}
                     className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
                   />

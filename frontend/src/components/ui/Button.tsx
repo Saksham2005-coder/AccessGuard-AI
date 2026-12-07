@@ -4,24 +4,24 @@ import { Loader2 } from "lucide-react";
 import { cn } from "../../lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111315] disabled:pointer-events-none disabled:opacity-50 select-none cursor-pointer",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-app)] disabled:pointer-events-none disabled:opacity-50 select-none cursor-pointer",
   {
     variants: {
       variant: {
         default:
-          "bg-[#38BDF8] text-[#111315] font-semibold hover:bg-[#0EA5E9] shadow-sm shadow-[#38BDF8]/10 active:scale-[0.98]",
+          "bg-[var(--accent-primary)] text-[var(--accent-contrast-fg)] font-semibold hover:bg-[var(--accent-hover)] hover:-translate-y-[1px] shadow-sm hover:shadow-[0_8px_20px_-6px_rgba(16,185,129,0.45)] active:translate-y-0 active:scale-[0.98]",
         secondary:
-          "bg-[#252C35] text-[#F3F4F6] hover:bg-[#303741] border border-[#303741] hover:border-[#38BDF8]/30",
+          "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:brightness-95 border border-[var(--border-graphite)] hover:border-[var(--accent-primary)]/45 hover:-translate-y-[1px] shadow-xs active:translate-y-0 active:scale-[0.98]",
         outline:
-          "border border-[#303741] bg-[#171C23]/60 text-[#F3F4F6] hover:bg-[#1D2229] hover:border-[#38BDF8]/40 hover:text-[#38BDF8]",
+          "border border-[var(--border-graphite)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)] hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.98]",
         ghost:
-          "text-[#9CA3AF] hover:bg-[#252C35] hover:text-[#F3F4F6]",
+          "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] active:scale-[0.98]",
         destructive:
-          "bg-rose-500/15 text-[#FB7185] hover:bg-rose-500/25 border border-rose-500/30 focus-visible:ring-rose-500",
+          "bg-rose-500/15 text-[#FB7185] hover:bg-rose-500/25 border border-rose-500/30 hover:border-rose-400/50 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.98] focus-visible:ring-rose-500",
         link:
-          "text-[#38BDF8] underline-offset-4 hover:underline p-0 h-auto hover:text-[#0EA5E9]",
+          "text-[var(--accent-primary)] underline-offset-4 hover:underline p-0 h-auto hover:text-[var(--accent-hover)]",
         success:
-          "bg-emerald-500/15 text-[#34D399] hover:bg-emerald-500/25 border border-emerald-500/30",
+          "bg-emerald-500/15 text-[#34D399] hover:bg-emerald-500/25 border border-emerald-500/30 hover:border-emerald-400/50 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.98]",
       },
       size: {
         sm: "h-8 px-3 text-xs rounded-md",

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -27,6 +27,7 @@ import { ResponsiveMatrixModal } from "../components/responsive/ResponsiveMatrix
 
 export function ScansPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
@@ -46,7 +47,7 @@ export function ScansPage() {
   });
 
   const projects = projectsData?.items || [];
-  const activeProjectId = selectedProjectId || projects[0]?.id || "";
+  const activeProjectId = selectedProjectId || searchParams.get("project_id") || projects[0]?.id || "";
   const activeProject = projects.find((p) => p.id === activeProjectId);
 
   // Fetch scans for the active project
@@ -92,13 +93,13 @@ export function ScansPage() {
             Real-time multi-page crawling, axe-core 4.14.0 audits, and scan execution telemetry.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0 max-w-full">
           {projects.length > 0 && (
-            <div className="relative">
+            <div className="relative min-w-0 max-w-full flex-1 sm:flex-initial">
               <select
                 value={activeProjectId}
                 onChange={(e) => setSelectedProjectId(e.target.value)}
-                className="h-9 rounded-lg border border-[#303741] bg-[#171C23] px-3 py-1.5 text-xs font-medium text-[#F3F4F6] focus:border-[#38BDF8] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/20 transition-colors cursor-pointer"
+                className="h-9 w-full sm:w-auto max-w-full rounded-lg border border-[#303741] bg-[#171C23] px-3 py-1.5 text-xs font-medium text-[#F3F4F6] focus:border-[#38BDF8] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/20 transition-colors cursor-pointer"
                 aria-label="Filter scans by project"
               >
                 {projects.map((p) => (
@@ -219,7 +220,7 @@ export function ScansPage() {
                   return (
                     <tr
                       key={scan.id}
-                      className="hover:bg-[#252C35]/60 transition-colors group cursor-pointer"
+                      className="ag-row-interactive hover:bg-[#252C35]/70 transition-colors group cursor-pointer"
                       onClick={() => handleOpenDetail(scan.id)}
                     >
                       <td className="px-5 py-4 font-mono text-xs text-[#F3F4F6] font-medium max-w-sm truncate">
@@ -245,9 +246,33 @@ export function ScansPage() {
                       </td>
 
                       <td className="px-5 py-4 text-xs font-mono text-[#9CA3AF]">
-                        <span className="text-[#F3F4F6] font-semibold">{scan.pages_succeeded}</span>
-                        <span> / </span>
-                        <span>{scan.total_pages || scan.config?.max_pages || 1}</span>
+                        {(() => {
+                          const targetTotal = Math.max(
+                            scan.total_pages || scan.config?.max_pages || 1,
+                            1
+                          );
+                          const pct = Math.min(
+                            100,
+                            Math.round((scan.pages_succeeded / targetTotal) * 100)
+                          );
+                          return (
+                            <div className="space-y-1 min-w-[90px]">
+                              <div>
+                                <span className="text-[#F3F4F6] font-semibold">
+                                  {scan.pages_succeeded}
+                                </span>
+                                <span> / </span>
+                                <span>{targetTotal}</span>
+                              </div>
+                              <div className="h-1.5 w-20 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[var(--accent-primary)] transition-all"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="px-5 py-4 font-mono font-bold text-xs">

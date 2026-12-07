@@ -106,7 +106,7 @@ export function KnowledgePage() {
           </div>
         ) : (
           sources.map((src) => (
-            <Card key={src.id} className="p-4 bg-[var(--bg-sidebar)] border-[var(--border-graphite)]">
+            <Card key={src.id} className="ag-card-interactive p-4 bg-[var(--bg-sidebar)] border-[var(--border-graphite)]">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-semibold text-[var(--electric-blue)] uppercase tracking-wider">
@@ -117,9 +117,10 @@ export function KnowledgePage() {
                   </h2>
                 </div>
                 <a
-                  href={src.canonical_url}
+                  href={src.source_url || src.canonical_url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
+                  aria-label={`View Official W3C Spec for ${src.title}`}
                   className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--electric-blue)] shrink-0"
                   title="View Official W3C Spec"
                 >
@@ -158,16 +159,15 @@ export function KnowledgePage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center rounded-lg border border-[var(--border-graphite)] bg-[var(--bg-card)] p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setRetrievalMode("hybrid")}
-                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                  retrievalMode === "hybrid"
-                    ? "bg-[var(--electric-blue)] text-[var(--bg-app)] font-semibold shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${retrievalMode === "hybrid"
+                  ? "bg-[var(--accent-primary)] text-[var(--accent-contrast-fg)] font-semibold shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
                 title="Dense semantic vectors fused with BM25 lexical keywords (Reciprocal Rank Fusion)"
               >
                 Hybrid
@@ -175,11 +175,10 @@ export function KnowledgePage() {
               <button
                 type="button"
                 onClick={() => setRetrievalMode("dense")}
-                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                  retrievalMode === "dense"
-                    ? "bg-[var(--electric-blue)] text-[var(--bg-app)] font-semibold shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${retrievalMode === "dense"
+                  ? "bg-[var(--accent-primary)] text-[var(--accent-contrast-fg)] font-semibold shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
                 title="Dense neural embeddings only (all-MiniLM-L6-v2)"
               >
                 Dense
@@ -187,11 +186,10 @@ export function KnowledgePage() {
               <button
                 type="button"
                 onClick={() => setRetrievalMode("lexical")}
-                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${
-                  retrievalMode === "lexical"
-                    ? "bg-[var(--electric-blue)] text-[var(--bg-app)] font-semibold shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`px-2.5 py-1.5 rounded-md font-medium transition-colors ${retrievalMode === "lexical"
+                  ? "bg-[var(--accent-primary)] text-[var(--accent-contrast-fg)] font-semibold shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
                 title="Exact keyword BM25 search"
               >
                 Lexical
@@ -258,15 +256,14 @@ export function KnowledgePage() {
                   <Card
                     key={item.chunk_id}
                     onClick={() => setSelectedItem(item)}
-                    className={`p-4 cursor-pointer transition-all border ${
-                      selectedItem?.chunk_id === item.chunk_id
-                        ? "border-[var(--electric-blue)] bg-[var(--bg-elevated)] ring-1 ring-[var(--electric-blue)]/50"
-                        : "border-[var(--border-graphite)] bg-[var(--bg-card)] hover:border-[var(--electric-blue)]/50"
-                    }`}
+                    className={`p-4 cursor-pointer transition-all border ${selectedItem?.chunk_id === item.chunk_id
+                      ? "border-[var(--electric-blue)] bg-[var(--bg-elevated)] ring-1 ring-[var(--electric-blue)]/50"
+                      : "ag-card-interactive border-[var(--border-graphite)] bg-[var(--bg-card)]"
+                      }`}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2 mb-1.5">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
                           {item.criterion_id && (
                             <Badge variant="primary" className="text-[10px] font-mono">
                               WCAG {item.criterion_id}
@@ -286,7 +283,9 @@ export function KnowledgePage() {
                         </h2>
                       </div>
                       <span className="text-[11px] font-mono text-[var(--electric-blue)] shrink-0">
-                        Score {(item.score * 100).toFixed(0)}%
+                        {item.score <= 1
+                          ? `Score ${(item.score * 100).toFixed(0)}%`
+                          : `Score ${item.score.toFixed(2)}`}
                       </span>
                     </div>
 
@@ -294,7 +293,7 @@ export function KnowledgePage() {
                       {item.excerpt}
                     </p>
 
-                    <div className="mt-3 pt-2 border-t border-[var(--border-graphite)]/50 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                    <div className="mt-3 pt-2 border-t border-[var(--border-graphite)]/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
                       <span>Source: {item.source_title}</span>
                       <span className="text-[var(--electric-blue)] flex items-center gap-1 font-medium">
                         Inspect Guidance →
@@ -393,7 +392,7 @@ export function KnowledgePage() {
                     setSearchQuery(query);
                     setSubmittedQuery(query);
                   }}
-                  className="px-3 py-1 rounded-full text-xs font-medium border border-[var(--border-graphite)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--electric-blue)]/50 transition-colors"
+                  className="px-3 py-1 rounded-full text-xs font-medium border border-[var(--border-graphite)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--electric-blue)]/50 hover:bg-[var(--bg-elevated)] hover:-translate-y-0.5 active:scale-95 transition-all"
                 >
                   {query}
                 </button>

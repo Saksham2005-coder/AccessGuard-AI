@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Download,
@@ -7,6 +7,18 @@ import {
   Shield,
   ShieldCheck,
 } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Button } from "../components/ui/Button";
 import { Card, CardContent } from "../components/ui/Card";
 import { Badge } from "../components/ui/Badge";
@@ -41,8 +53,8 @@ export function ReportsPage() {
     enabled: Boolean(activeProjectId),
   });
 
-  const scans = scansData?.items || [];
-  const findings = findingsData?.items || [];
+  const scans = useMemo(() => scansData?.items || [], [scansData?.items]);
+  const findings = useMemo(() => findingsData?.items || [], [findingsData?.items]);
   const completedScans = scans.filter((s) => s.status === "completed");
   const hasCompletedScans = completedScans.length > 0;
 
@@ -55,6 +67,39 @@ export function ReportsPage() {
   // Simple automated health score (100 - weighted violations, bounded 0-100)
   const penalty = criticalCount * 15 + seriousCount * 8 + moderateCount * 3 + minorCount * 1;
   const healthScore = hasCompletedScans ? Math.max(0, 100 - penalty) : null;
+
+  const severityDonutData = useMemo(
+    () =>
+      [
+        { name: "Critical", value: criticalCount, color: "#E11D48" },
+        { name: "Serious", value: seriousCount, color: "#EA580C" },
+        { name: "Moderate", value: moderateCount, color: "#D97706" },
+        { name: "Minor", value: minorCount, color: "#10B981" },
+      ].filter((d) => d.value > 0),
+    [criticalCount, seriousCount, moderateCount, minorCount]
+  );
+
+  const pourMetrics = useMemo(() => {
+    const counts = { perceivable: 0, operable: 0, understandable: 0, robust: 0 };
+    findings.forEach((f) => {
+      const rule = f.axe_rule_id.toLowerCase();
+      if (rule.includes("contrast") || rule.includes("alt") || rule.includes("img") || rule.includes("video")) {
+        counts.perceivable += 1;
+      } else if (rule.includes("focus") || rule.includes("tab") || rule.includes("bypass") || rule.includes("link")) {
+        counts.operable += 1;
+      } else if (rule.includes("label") || rule.includes("lang") || rule.includes("select")) {
+        counts.understandable += 1;
+      } else {
+        counts.robust += 1;
+      }
+    });
+    return [
+      { principle: "1. Perceivable", count: counts.perceivable, fill: "#10B981" },
+      { principle: "2. Operable", count: counts.operable, fill: "#D97706" },
+      { principle: "3. Understandable", count: counts.understandable, fill: "#0D9488" },
+      { principle: "4. Robust", count: counts.robust, fill: "#E11D48" },
+    ];
+  }, [findings]);
 
   const handleDownloadJson = () => {
     const reportData = {
@@ -167,11 +212,11 @@ export function ReportsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
           <select
             value={activeProjectId}
             onChange={(e) => setSelectedProjectId(e.target.value)}
-            className="h-9 rounded-lg border border-[#303741] bg-[#171C23] px-3 text-xs font-medium text-[#F3F4F6] focus:border-[#38BDF8] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/20 transition-colors cursor-pointer"
+            className="h-9 w-full sm:w-auto max-w-full rounded-lg border border-[#303741] bg-[#171C23] px-3 text-xs font-medium text-[#F3F4F6] focus:border-[#38BDF8] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/20 transition-colors cursor-pointer"
             aria-label="Filter report by project"
           >
             {projects.map((p) => (
@@ -191,15 +236,15 @@ export function ReportsPage() {
             <span>Download JSON</span>
           </Button>
 
-          <Button size="sm" onClick={handlePrint} className="gap-1.5 text-xs font-semibold">
-            <Printer className="h-3.5 w-3.5" />
+          <Button variant="secondary" size="sm" onClick={handlePrint} className="gap-1.5 text-xs font-semibold">
+            <Printer className="h-3.5 w-3.5 text-[#9CA3AF]" />
             <span>Print Report</span>
           </Button>
 
           <Button
             size="sm"
             onClick={() => setIsPassportOpen(true)}
-            className="gap-1.5 text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white"
+            className="gap-1.5 text-xs font-semibold bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#111315]"
             data-testid="open-passport-btn"
           >
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -217,7 +262,7 @@ export function ReportsPage() {
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#38BDF8]">
                   Automated Audit Health Score
                 </span>
-                <Badge variant="outline" className="text-[10px] font-mono border-[#38BDF8]/30 text-[#38BDF8]">
+                <Badge variant="outline" className="text-[10px] font-mono border-[#38BDF8]/30 text-[#38BDF8] whitespace-nowrap shrink-0">
                   axe-core 4.14.0
                 </Badge>
               </div>
@@ -229,21 +274,43 @@ export function ReportsPage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-4 bg-[#111315] border border-[#303741] rounded-2xl p-4 shrink-0">
+            <div className="flex items-center gap-4 bg-[var(--bg-app)] border border-[var(--border-graphite)] rounded-2xl p-4 shrink-0">
+              {healthScore !== null && (
+                <svg className="h-14 w-14 -rotate-90 shrink-0" viewBox="0 0 56 56" aria-hidden="true">
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r="22"
+                    fill="none"
+                    stroke="var(--border-graphite)"
+                    strokeWidth="6"
+                  />
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r="22"
+                    fill="none"
+                    stroke={healthScore >= 80 ? "#10B981" : healthScore >= 50 ? "#D97706" : "#E11D48"}
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeDasharray={`${Math.round((healthScore / 100) * 138.2)} 138.2`}
+                  />
+                </svg>
+              )}
               <div className="text-right">
-                <div className="text-xs text-[#9CA3AF] font-medium">Health Score</div>
-                <div className="text-xs text-[#6B7280]">
+                <div className="text-xs text-[var(--text-secondary)] font-medium">Health Score</div>
+                <div className="text-xs text-[var(--text-secondary)]">
                   {hasCompletedScans ? "Out of 100 max" : "Not yet assessed"}
                 </div>
               </div>
-              <div className="text-3xl font-extrabold font-mono text-[#38BDF8]">
+              <div className="text-3xl font-extrabold font-mono tabular-nums text-[var(--accent-primary)]">
                 {hasCompletedScans ? healthScore : "N/A"}
               </div>
             </div>
           </div>
         </div>
 
-        <CardContent className="p-6">
+        <CardContent className="p-6 space-y-6">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
             <div className="rounded-xl border border-[#303741] bg-[#171C23] p-3.5">
               <div className="text-xs font-medium text-[#FB7185]">Critical Issues</div>
@@ -262,6 +329,67 @@ export function ReportsPage() {
               <div className="text-2xl font-bold font-mono text-[#38BDF8] mt-1">{minorCount}</div>
             </div>
           </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2 border-t border-[var(--border-graphite)]">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
+                Severity Share Distribution
+              </div>
+              {severityDonutData.length === 0 ? (
+                <div className="h-44 flex items-center justify-center rounded-xl border border-dashed border-[var(--border-graphite)] text-xs text-[var(--text-secondary)]">
+                  Zero recorded violations in active project scans.
+                </div>
+              ) : (
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={severityDonutData}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={44}
+                        outerRadius={72}
+                        paddingAngle={3}
+                        isAnimationActive={false}
+                      >
+                        {severityDonutData.map((entry, idx) => (
+                          <Cell key={idx} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
+                Violations by WCAG POUR Principle
+              </div>
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={pourMetrics}
+                    layout="vertical"
+                    margin={{ top: 6, right: 16, left: 10, bottom: 4 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-graphite)" opacity={0.4} horizontal={false} />
+                    <XAxis type="number" stroke="var(--text-secondary)" fontSize={11} allowDecimals={false} />
+                    <YAxis type="category" dataKey="principle" stroke="var(--text-secondary)" fontSize={11} width={115} />
+                    <Tooltip />
+                    <Bar dataKey="count" radius={[0, 6, 6, 0]} isAnimationActive={false}>
+                      {pourMetrics.map((entry, idx) => (
+                        <Cell key={idx} fill={entry.fill} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -271,7 +399,7 @@ export function ReportsPage() {
           WCAG 2.2 Principles Breakdown
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-          <Card className="p-4 space-y-2">
+          <Card className="ag-card-interactive p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[#F3F4F6]">1. Perceivable</span>
               <Badge variant="outline" className="text-[10px]">Info & UI</Badge>
@@ -281,7 +409,7 @@ export function ReportsPage() {
             </p>
           </Card>
 
-          <Card className="p-4 space-y-2">
+          <Card className="ag-card-interactive p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[#F3F4F6]">2. Operable</span>
               <Badge variant="outline" className="text-[10px]">Navigation</Badge>
@@ -291,7 +419,7 @@ export function ReportsPage() {
             </p>
           </Card>
 
-          <Card className="p-4 space-y-2">
+          <Card className="ag-card-interactive p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[#F3F4F6]">3. Understandable</span>
               <Badge variant="outline" className="text-[10px]">Clarity</Badge>
@@ -301,7 +429,7 @@ export function ReportsPage() {
             </p>
           </Card>
 
-          <Card className="p-4 space-y-2">
+          <Card className="ag-card-interactive p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[#F3F4F6]">4. Robust</span>
               <Badge variant="outline" className="text-[10px]">Compatibility</Badge>

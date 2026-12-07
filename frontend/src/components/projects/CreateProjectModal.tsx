@@ -6,6 +6,7 @@ import { AlertCircle, Globe, Layers } from "lucide-react";
 import { Dialog } from "../ui/Dialog";
 import { Button } from "../ui/Button";
 import { createProjectApi, Project } from "../../api/projects";
+import { extractApiErrorMessage } from "../../api/client";
 
 const projectSchema = z.object({
   name: z.string().min(1, "Project name is required").max(160, "Name is too long"),
@@ -60,22 +61,12 @@ export function CreateProjectModal({
       onProjectCreated(newProject);
       handleClose();
     } catch (err: unknown) {
-      if (
-        err &&
-        typeof err === "object" &&
-        "response" in err &&
-        err.response &&
-        typeof err.response === "object" &&
-        "data" in err.response &&
-        err.response.data &&
-        typeof err.response.data === "object" &&
-        "detail" in err.response.data &&
-        typeof err.response.data.detail === "string"
-      ) {
-        setServerError(err.response.data.detail);
-      } else {
-        setServerError("Failed to create project. Please verify the domain and try again.");
-      }
+      setServerError(
+        extractApiErrorMessage(
+          err,
+          "Failed to create project. Please verify the domain and try again."
+        )
+      );
     }
   };
 
