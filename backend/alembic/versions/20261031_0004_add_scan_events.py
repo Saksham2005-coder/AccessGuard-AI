@@ -21,7 +21,12 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.create_table(
         "scan_events",
-        sa.Column("id", sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column(
+            "id",
+            sa.Integer().with_variant(sa.BigInteger(), "postgresql"),
+            autoincrement=True,
+            nullable=False,
+        ),
         sa.Column("scan_id", sa.UUID(), nullable=False),
         sa.Column("sequence_number", sa.BigInteger(), nullable=False),
         sa.Column("event_type", sa.String(length=80), nullable=False),

@@ -1,0 +1,103 @@
+services:
+  postgres:
+    restart: always
+    ports: !reset []
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  redis:
+    restart: always
+    ports: !reset []
+    command:
+      - "sh"
+      - "-c"
+      - "exec redis-server --appendonly yes --maxmemory 384mb --maxmemory-policy noeviction --requirepass \"$${REDIS_PASSWORD}\""
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in production}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  qdrant:
+    restart: always
+    ports: !reset []
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  api:
+    restart: always
+    ports: !reset []
+    environment:
+      APP_ENV: production
+      COOKIE_SECURE: "true"
+      TEST_ALLOW_LOOPBACK: "false"
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  worker:
+    restart: always
+    environment:
+      APP_ENV: production
+      TEST_ALLOW_LOOPBACK: "false"
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    deploy:
+      resources:
+        limits:
+          memory: 2560M
+
+  beat:
+    restart: always
+    environment:
+      APP_ENV: production
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  frontend:
+    restart: always
+    ports: !reset []
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: accessguard-caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set for HTTPS}
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    networks:
+      - accessguard-network
+
+volumes:
+  caddy_data:
+  caddy_config:

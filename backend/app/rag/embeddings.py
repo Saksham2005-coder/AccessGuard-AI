@@ -90,7 +90,7 @@ def get_embedding_service(force_mock: bool | None = None) -> EmbeddingService:
     should_mock = (
         force_mock
         if force_mock is not None
-        else (settings.APP_ENV == "test" and settings.LLM_PROVIDER == "mock")
+        else (settings.LLM_PROVIDER == "mock" and settings.APP_ENV in ("test", "development"))
     )
     if _embedding_service is None or (
         _embedding_service.use_mock != should_mock and force_mock is not None

@@ -14,34 +14,81 @@ from app.core.errors import PolicyViolationError
 from app.core.logging import get_logger
 from app.db.base import utc_now
 from app.db.models.project import Project
+from app.db.models.regression import ScanSchedule
 from app.db.models.scan import Scan
-from app.db.session import get_session_maker
-from app.scanner.axe_runner import execute_axe_audit, get_axe_version
-from app.scanner.browser import create_isolated_browser_context
+from app.db.models.user import User
+from app.db.session import close_db_engine, get_session_maker
+from app.scanner.axe_runner import AxeAuditResult, execute_axe_audit, get_axe_version
+from app.scanner.browser import browser_manager, create_isolated_browser_context
 from app.scanner.crawler import crawl_website
 from app.scanner.geometry import capture_element_geometries
 from app.scanner.schemas import CrawlOptions
 from app.scanner.target_policy import validate_target_url
 from app.services.project_service import get_project_verification_status
+from app.services.regression_service import (
+    calculate_next_run,
+    compare_scans,
+    create_in_app_notification,
+    get_or_determine_baseline,
+)
 from app.services.scan_event_service import record_scan_event
-from app.services.scan_persistence_service import persist_page_audit_results
+from app.services.scan_persistence_service import create_scan_record, persist_page_audit_results
 from app.services.storage_service import save_page_screenshot
 from app.workers.celery_app import celery_app
 
 logger = get_logger("scan_tasks")
 
-# Global cancellation registry for in-process task cancellation
+# Global cancellation registry for in-process fallback + Redis key prefix for cross-container sync
 _active_cancellations: set[str] = set()
+_CANCEL_REDIS_PREFIX = "accessguard:scan_cancel:"
+
+
+def _get_sync_redis_client() -> Any:
+    settings = get_settings()
+    if not settings.REDIS_URL or settings.REDIS_URL in (":memory:", "mock", "disabled"):
+        return None
+    if settings.APP_ENV == "test":
+        return None
+    try:
+        import redis
+
+        return redis.Redis.from_url(
+            settings.REDIS_URL,
+            socket_timeout=0.5,
+            socket_connect_timeout=0.5,
+        )
+    except Exception:
+        return None
 
 
 def request_scan_cancellation(scan_id: uuid.UUID) -> None:
-    """Signal cancellation for an active scan."""
-    _active_cancellations.add(str(scan_id))
+    """Signal cancellation for an active scan across API and worker processes."""
+    scan_key = str(scan_id)
+    _active_cancellations.add(scan_key)
+    client = _get_sync_redis_client()
+    if client is not None:
+        try:
+            client.setex(f"{_CANCEL_REDIS_PREFIX}{scan_key}", 3600, "1")
+        except Exception as exc:
+            logger.debug("Redis cancellation write fallback", error=str(exc))
+        finally:
+            client.close()
 
 
 def is_scan_cancelled(scan_id: uuid.UUID) -> bool:
     """Check if cancellation has been requested for a scan."""
-    return str(scan_id) in _active_cancellations
+    scan_key = str(scan_id)
+    if scan_key in _active_cancellations:
+        return True
+    client = _get_sync_redis_client()
+    if client is not None:
+        try:
+            return bool(client.exists(f"{_CANCEL_REDIS_PREFIX}{scan_key}"))
+        except Exception:
+            return False
+        finally:
+            client.close()
+    return False
 
 
 async def execute_scan_pipeline(scan_id: uuid.UUID, db: AsyncSession | None = None) -> None:
@@ -237,7 +284,10 @@ async def _execute_scan_pipeline_core(scan_id: uuid.UUID, db: AsyncSession) -> N
                     scan_id=scan.id,
                     url=crawled_page.url,
                     normalized_url=crawled_page.url,
-                    audit_result=execute_axe_audit(browser_page),  # type: ignore[arg-type]
+                    audit_result=AxeAuditResult(
+                        url=crawled_page.url,
+                        axe_version=axe_version,
+                    ),
                     audit_status="failed",
                     error_code="PAGE_CRAWL_FAILED",
                     error_summary=crawled_page.error,
@@ -351,15 +401,145 @@ async def _execute_scan_pipeline_core(scan_id: uuid.UUID, db: AsyncSession) -> N
         violations=scan.total_violations,
     )
 
+    if scan.config.get("notify_on_regression") and final_status in (
+        "completed",
+        "completed_with_errors",
+    ):
+        try:
+            baseline_scan, baseline_type = await get_or_determine_baseline(
+                db=db,
+                project_id=project.id,
+                user_id=project.owner_id,
+                reference_scan_id=scan.id,
+            )
+            report = await compare_scans(
+                db=db,
+                project_id=project.id,
+                current_scan_id=scan.id,
+                baseline_scan_id=baseline_scan.id,
+                user_id=project.owner_id,
+                baseline_type=baseline_type,
+            )
+            if report.summary.new_count > 0:
+                await create_in_app_notification(
+                    db=db,
+                    user_id=project.owner_id,
+                    project_id=project.id,
+                    title=f"Accessibility regression detected on {project.name}",
+                    message=(
+                        f"Scheduled scan found {report.summary.new_count} new accessibility issue(s) "
+                        f"compared to baseline."
+                    ),
+                    notification_type="regression_detected",
+                    link_url=f"/projects/{project.id}",
+                )
+        except Exception as reg_err:
+            logger.info(
+                "Skipped scheduled regression notification",
+                scan_id=str(scan.id),
+                reason=str(reg_err),
+            )
+
+
+async def _run_scan_task_async(scan_uuid: uuid.UUID) -> None:
+    try:
+        await execute_scan_pipeline(scan_uuid)
+    finally:
+        await browser_manager.close()
+        await close_db_engine()
+
+
+async def process_due_scan_schedules(db: AsyncSession | None = None) -> int:
+    """Find due active ScanSchedule records and enqueue scans without duplicate triggers."""
+    if db is not None:
+        return await _process_due_scan_schedules_core(db)
+
+    session_maker = get_session_maker()
+    try:
+        async with session_maker() as session:
+            return await _process_due_scan_schedules_core(session)
+    finally:
+        await close_db_engine()
+
+
+async def _process_due_scan_schedules_core(db: AsyncSession) -> int:
+    now = utc_now()
+    query = select(ScanSchedule).where(
+        ScanSchedule.is_active.is_(True),
+        ScanSchedule.next_run_at.is_not(None),
+        ScanSchedule.next_run_at <= now,
+    )
+    if db.bind and db.bind.dialect.name == "postgresql":
+        query = query.with_for_update(skip_locked=True)
+
+    result = await db.execute(query)
+    schedules = list(result.scalars().all())
+    dispatched_scan_ids: list[str] = []
+
+    for schedule in schedules:
+        is_verified, _ = await get_project_verification_status(db, schedule.project_id)
+        schedule.last_run_at = now
+        schedule.next_run_at = calculate_next_run(schedule.cadence)
+
+        if not is_verified:
+            logger.warning(
+                "Skipping scheduled scan for unverified domain",
+                schedule_id=str(schedule.id),
+                project_id=str(schedule.project_id),
+            )
+            continue
+
+        proj_res = await db.execute(select(Project).where(Project.id == schedule.project_id))
+        project = proj_res.scalar_one_or_none()
+        user_res = await db.execute(select(User).where(User.id == schedule.owner_id))
+        owner = user_res.scalar_one_or_none()
+        if not project or not owner:
+            continue
+
+        scan = await create_scan_record(
+            db,
+            project=project,
+            user=owner,
+            target_url=schedule.target_url,
+            scan_config={
+                "max_pages": get_settings().MAX_SCAN_PAGES,
+                "max_depth": get_settings().MAX_CRAWL_DEPTH,
+                "schedule_id": str(schedule.id),
+                "notify_on_regression": schedule.notify_on_regression,
+            },
+        )
+        schedule.last_scan_id = scan.id
+        dispatched_scan_ids.append(str(scan.id))
+
+    await db.commit()
+
+    for scan_id_str in dispatched_scan_ids:
+        try:
+            run_scan_task.delay(scan_id_str)
+        except Exception as exc:
+            logger.warning(
+                "Failed to enqueue scheduled scan to Celery broker",
+                scan_id=scan_id_str,
+                error=str(exc),
+            )
+
+    return len(dispatched_scan_ids)
+
 
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=5)
 def run_scan_task(self: Any, scan_id_str: str) -> None:
     """Celery background scan orchestration task."""
     try:
         scan_uuid = uuid.UUID(scan_id_str)
-        asyncio.run(execute_scan_pipeline(scan_uuid))
+        asyncio.run(_run_scan_task_async(scan_uuid))
     except Exception as exc:
         logger.exception(
             "Scan background task failed with unexpected exception", scan_id=scan_id_str
         )
         raise self.retry(exc=exc) from exc
+
+
+@celery_app.task(name="app.workers.tasks.dispatch_due_scheduled_scans")
+def dispatch_due_scheduled_scans() -> int:
+    """Celery Beat periodic task dispatching due accessibility regression scans."""
+    return asyncio.run(process_due_scan_schedules())

@@ -39,7 +39,7 @@ jobs:
       - name: Run live provider verification if secret is configured
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          APP_ENV: testing
+          APP_ENV: test
         run: |
           if [ -n "$GEMINI_API_KEY" ]; then
             echo "GEMINI_API_KEY is configured. Running live provider smoke tests..."

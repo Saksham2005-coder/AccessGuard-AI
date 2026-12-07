@@ -5,9 +5,10 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import cast
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 
 from app.api.router import api_v1_router
@@ -15,12 +16,15 @@ from app.api.v1.health import router as health_router
 from app.config import Settings, get_settings
 from app.core.errors import (
     AppException,
+    ErrorBody,
+    ErrorResponse,
     app_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
 from app.core.logging import get_logger, setup_logging
-from app.core.request_context import set_request_id
+from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.request_context import get_request_id, set_request_id
 from app.core.security import get_password_hash
 from app.db.base import Base
 from app.db.models import *  # noqa: F403
@@ -108,7 +112,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc" if app_settings.APP_ENV != "production" else None,
     )
 
-    # 1. Request ID and Access Logging Middleware
+    rate_limiter = SlidingWindowRateLimiter(app_settings.REDIS_URL)
+
+    # 1. Request ID, Rate Limiting, and Access Logging Middleware
     @app.middleware("http")
     async def request_id_and_logging_middleware(request: Request, call_next) -> Response:
         inbound_req_id = request.headers.get("X-Request-ID")
@@ -121,6 +127,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if forwarded_for
             else (request.client.host if request.client else "unknown")
         )
+
+        if (
+            app_settings.RATE_LIMIT_ENABLED
+            and app_settings.APP_ENV != "test"
+            and request.method != "OPTIONS"
+            and not request.url.path.startswith("/health")
+        ):
+            path = request.url.path
+            limit: int | None = None
+            bucket_name = "general"
+            if path == f"{app_settings.API_V1_PREFIX}/auth/refresh" and request.method == "POST":
+                limit = max(app_settings.RATE_LIMIT_AUTH_PER_MINUTE * 4, 120)
+                bucket_name = "auth_refresh"
+            elif path.startswith(f"{app_settings.API_V1_PREFIX}/auth/") and request.method == "POST":
+                limit = app_settings.RATE_LIMIT_AUTH_PER_MINUTE
+                bucket_name = "auth"
+            elif path.endswith("/scans") and request.method == "POST":
+                limit = app_settings.RATE_LIMIT_SCAN_PER_MINUTE
+                bucket_name = "scan"
+            elif path.endswith("/github/webhook") and request.method == "POST":
+                limit = app_settings.RATE_LIMIT_WEBHOOK_PER_MINUTE
+                bucket_name = "webhook"
+
+            if limit is not None:
+                allowed, retry_after = await rate_limiter.is_allowed(
+                    f"{bucket_name}:{client_ip}",
+                    limit=limit,
+                )
+                if not allowed:
+                    logger.warning(
+                        "HTTP rate limit exceeded",
+                        bucket=bucket_name,
+                        client_ip=client_ip,
+                        path=path,
+                        request_id=req_id,
+                    )
+                    payload = ErrorResponse(
+                        error=ErrorBody(
+                            code="RATE_LIMIT_EXCEEDED",
+                            message="Too many requests. Please wait before retrying.",
+                            request_id=get_request_id(),
+                            details={"retry_after_seconds": retry_after},
+                        )
+                    )
+                    return JSONResponse(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        content=payload.model_dump(),
+                        headers={"Retry-After": str(retry_after), "X-Request-ID": req_id},
+                    )
 
         logger.info(
             "Request started",

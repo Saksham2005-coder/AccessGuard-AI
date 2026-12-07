@@ -1,0 +1,163 @@
+name: AccessGuard AI — Build, Staging & Production Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: "Deployment target environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      image_tag:
+        description: "Optional existing immutable image tag (leave empty to build current SHA)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: deploy-${{ github.event.inputs.target_environment || 'staging' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify-and-publish:
+    name: Verify Quality Gates & Publish Immutable Images
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute immutable image tag
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.image_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="sha-${GITHUB_SHA::12}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Run backend quality gates
+        working-directory: ./backend
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///:memory:
+          JWT_SECRET_KEY: ci-environment-test-jwt-secret-key-minimum-32-chars
+          APP_ENV: test
+          LLM_PROVIDER: mock
+          AXE_BUNDLE_PATH: ${{ github.workspace }}/tools/axe/node_modules/axe-core/axe.min.js
+        run: |
+          cd ../tools/axe && npm ci && cd ../../backend
+          curl -LsSf https://astral.sh/uv/0.6.5/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          uv sync --frozen
+          uv run ruff check app/
+          uv run mypy app/
+          uv run pytest tests/ -q
+
+      - name: Run frontend quality gates
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run test -- --run
+          npm run build
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push immutable backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/accessguard-backend:${{ steps.meta.outputs.tag }}
+
+      - name: Build and push immutable frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/accessguard-frontend:${{ steps.meta.outputs.tag }}
+
+  deploy-staging:
+    name: Deploy to Staging
+    needs: verify-and-publish
+    if: github.event.inputs.target_environment == 'staging'
+    environment: staging
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verify staging host secret is configured
+        run: |
+          if [ -z "${{ secrets.DEPLOY_SSH_HOST }}" ]; then
+            echo "DEPLOY_SSH_HOST secret is not configured in the 'staging' environment."
+            exit 1
+          fi
+
+      - name: Deploy immutable SHA release to Staging VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_SSH_HOST }}
+          username: ${{ secrets.DEPLOY_SSH_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /opt/accessguard
+            export BACKEND_IMAGE="ghcr.io/${{ github.repository_owner }}/accessguard-backend:${{ needs.verify-and-publish.outputs.image_tag }}"
+            export FRONTEND_IMAGE="ghcr.io/${{ github.repository_owner }}/accessguard-frontend:${{ needs.verify-and-publish.outputs.image_tag }}"
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml pull api worker beat frontend
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps api alembic upgrade head
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+
+  deploy-production:
+    name: Deploy to Production (Approval Required)
+    needs: verify-and-publish
+    if: github.event.inputs.target_environment == 'production'
+    environment: production
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verify production host secret is configured
+        run: |
+          if [ -z "${{ secrets.DEPLOY_SSH_HOST }}" ]; then
+            echo "DEPLOY_SSH_HOST secret is not configured in the 'production' environment."
+            exit 1
+          fi
+
+      - name: Back up database and deploy immutable SHA release to Production VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_SSH_HOST }}
+          username: ${{ secrets.DEPLOY_SSH_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /opt/accessguard
+            mkdir -p /opt/accessguard/backups
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T postgres \
+              pg_dump -U "${POSTGRES_USER:-accessguard}" "${POSTGRES_DB:-accessguard}" \
+              | gzip > "/opt/accessguard/backups/pre-release-${{ needs.verify-and-publish.outputs.image_tag }}-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+            export BACKEND_IMAGE="ghcr.io/${{ github.repository_owner }}/accessguard-backend:${{ needs.verify-and-publish.outputs.image_tag }}"
+            export FRONTEND_IMAGE="ghcr.io/${{ github.repository_owner }}/accessguard-frontend:${{ needs.verify-and-publish.outputs.image_tag }}"
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml pull api worker beat frontend
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps api alembic upgrade head
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml ps

@@ -24,4 +24,10 @@ celery_app.conf.update(
     task_track_started=True,
     task_time_limit=settings.SCAN_TOTAL_TIMEOUT_SECONDS + 30,
     task_soft_time_limit=settings.SCAN_TOTAL_TIMEOUT_SECONDS,
+    beat_schedule={
+        "dispatch-due-scan-schedules": {
+            "task": "app.workers.tasks.dispatch_due_scheduled_scans",
+            "schedule": 60.0,
+        },
+    },
 )

@@ -22,8 +22,12 @@ def get_engine() -> AsyncEngine:
     if _engine is None:
         settings = get_settings()
         connect_args: dict[str, Any] = {}
+        engine_kwargs: dict[str, Any] = {}
         if "sqlite" in settings.DATABASE_URL:
             connect_args["check_same_thread"] = False
+        else:
+            engine_kwargs["pool_size"] = settings.DB_POOL_SIZE
+            engine_kwargs["max_overflow"] = settings.DB_MAX_OVERFLOW
 
         _engine = create_async_engine(
             settings.DATABASE_URL,
@@ -31,6 +35,7 @@ def get_engine() -> AsyncEngine:
             future=True,
             connect_args=connect_args,
             pool_pre_ping=True,
+            **engine_kwargs,
         )
     return _engine
 

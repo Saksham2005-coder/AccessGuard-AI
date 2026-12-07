@@ -1,0 +1,21 @@
+{$APP_DOMAIN} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	@sse path_regexp ^/api/v1/scans/[^/]+/events$
+	reverse_proxy @sse api:8000 {
+		flush_interval -1
+	}
+
+	reverse_proxy /api/* api:8000
+	reverse_proxy /health/* api:8000
+	reverse_proxy frontend:80
+}

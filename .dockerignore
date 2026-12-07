@@ -1,0 +1,45 @@
+# Version control & local environments
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python caches & local virtualenvs
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+.coverage
+htmlcov/
+
+# Node caches & builds
+**/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Local artifacts, screenshots, scratch & databases
+artifacts/
+docs/
+scratch/
+test_sites/
+scan_artifacts/
+backend/data/
+data/
+postgres_data/
+redis_data/
+qdrant_data/
+*.sqlite3
+*.db
+*.log
+
+# Model caches
+.cache/
+.huggingface/
+.sentence_transformers/
+knowledge_base/raw/
+knowledge_base/processed/

@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,7 +14,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
       POSTGRES_DB: ${POSTGRES_DB:-accessguard}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +22,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    logging: *default-logging
     networks:
       - accessguard-network
 
@@ -23,8 +30,9 @@ services:
     image: redis:7-alpine
     container_name: accessguard-redis
     restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -32,6 +40,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    logging: *default-logging
     networks:
       - accessguard-network
 
@@ -40,7 +49,7 @@ services:
     container_name: accessguard-qdrant
     restart: unless-stopped
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
@@ -48,6 +57,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    logging: *default-logging
     networks:
       - accessguard-network
 
@@ -55,22 +65,37 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    image: ${BACKEND_IMAGE:-accessguard-backend:local}
     container_name: accessguard-api
     restart: unless-stopped
+    shm_size: "512mb"
+    stop_grace_period: 30s
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-accessguard}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-accessguard}}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-accessguard}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-accessguard}}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-wcag_knowledge}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-dev-jwt-secret-key-min-32-chars-long-12345}
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:80}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      TEST_ALLOW_LOOPBACK: ${TEST_ALLOW_LOOPBACK:-false}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      ARTIFACT_STORAGE_DIR: /app/storage
       AXE_BUNDLE_PATH: /app/tools/axe/node_modules/axe-core/axe.min.js
+    volumes:
+      - artifact_storage:/app/storage
+      - huggingface_cache:/home/accessguard/.cache/huggingface
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,10 +104,12 @@ services:
       qdrant:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health/live"]
       interval: 15s
       timeout: 5s
+      start_period: 15s
       retries: 3
+    logging: *default-logging
     networks:
       - accessguard-network
 
@@ -90,20 +117,31 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    image: ${BACKEND_IMAGE:-accessguard-backend:local}
     container_name: accessguard-worker
     restart: unless-stopped
-    command: ["uv", "run", "celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+    shm_size: "1gb"
+    stop_grace_period: 30s
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-accessguard}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-accessguard}}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-accessguard}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-accessguard}}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-wcag_knowledge}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-dev-jwt-secret-key-min-32-chars-long-12345}
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      TEST_ALLOW_LOOPBACK: ${TEST_ALLOW_LOOPBACK:-false}
+      ARTIFACT_STORAGE_DIR: /app/storage
       AXE_BUNDLE_PATH: /app/tools/axe/node_modules/axe-core/axe.min.js
+    volumes:
+      - artifact_storage:/app/storage
+      - huggingface_cache:/home/accessguard/.cache/huggingface
     depends_on:
       postgres:
         condition: service_healthy
@@ -113,6 +151,41 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app:celery_app inspect ping --timeout 5 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    logging: *default-logging
+    networks:
+      - accessguard-network
+
+  beat:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: ${BACKEND_IMAGE:-accessguard-backend:local}
+    container_name: accessguard-beat
+    restart: unless-stopped
+    stop_grace_period: 15s
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-accessguard}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-accessguard}}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-dev-jwt-secret-key-min-32-chars-long-12345}
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    logging: *default-logging
     networks:
       - accessguard-network
 
@@ -120,6 +193,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+    image: ${FRONTEND_IMAGE:-accessguard-frontend:local}
     container_name: accessguard-frontend
     restart: unless-stopped
     ports:
@@ -128,10 +204,12 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80/"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80/"]
       interval: 15s
       timeout: 3s
+      start_period: 5s
       retries: 3
+    logging: *default-logging
     networks:
       - accessguard-network
 
@@ -139,6 +217,8 @@ volumes:
   postgres_data:
   redis_data:
   qdrant_data:
+  artifact_storage:
+  huggingface_cache:
 
 networks:
   accessguard-network:

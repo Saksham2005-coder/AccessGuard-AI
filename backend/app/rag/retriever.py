@@ -1,5 +1,6 @@
 """Dense, lexical, and hybrid Reciprocal Rank Fusion (RRF) retriever for WCAG knowledge."""
 
+import asyncio
 import re
 import uuid
 from typing import Any
@@ -53,11 +54,18 @@ class HybridRetriever:
         filter_dict: dict[str, Any] | None = None,
     ) -> list[tuple[uuid.UUID, float, dict[str, Any]]]:
         """Query Qdrant dense vector index using query embedding."""
-        query_vector = self.embedding_service.embed_query(query)
-        scored_points = self.vector_store.search(
-            query_vector=query_vector,
-            limit=limit,
-            filter_dict=filter_dict,
+        query_vector = await asyncio.wait_for(
+            asyncio.to_thread(self.embedding_service.embed_query, query),
+            timeout=10.0,
+        )
+        scored_points = await asyncio.wait_for(
+            asyncio.to_thread(
+                self.vector_store.search,
+                query_vector=query_vector,
+                limit=limit,
+                filter_dict=filter_dict,
+            ),
+            timeout=10.0,
         )
         return [(p.chunk_id, p.score, p.payload) for p in scored_points]
 
